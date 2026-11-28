@@ -121,7 +121,7 @@ class _ClubLinkExceptionsWidgetState extends State<ClubLinkExceptionsWidget> {
       case _LinkView.duplicates:
         return 'Doublons';
       case _LinkView.all:
-        return 'Tous les rattachements en cours';
+        return 'Tous les rattachements non clôturés';
     }
   }
 
@@ -659,7 +659,14 @@ class _ClubLinkExceptionsWidgetState extends State<ClubLinkExceptionsWidget> {
             ),
             tooltip: 'Deux rattachements en cours sur le même joueur',
           ),
-          AdminStat(label: 'en cours', value: '${allLinks.length}'),
+          AdminStat(
+            label: 'en attente du joueur',
+            value: '${allLinks.where((link) => link.isDeclared).length}',
+          ),
+          AdminStat(
+            label: 'confirmés',
+            value: '${allLinks.where((link) => link.isConfirmed).length}',
+          ),
         ],
       );
 

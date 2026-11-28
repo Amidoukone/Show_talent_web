@@ -161,9 +161,44 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
     return _isMutableManagedAccount(user);
   }
 
+  bool _canReviewPendingProfile(AppUser user) {
+    return user.profileVerificationNeedsReview &&
+        !user.isMinorProfile &&
+        (_isMutableManagedAccount(user) || user.isPlayer || user.role == 'fan');
+  }
+
+  bool _canWithdrawCertification(AppUser user) {
+    return user.profileVerified &&
+        (_isMutableManagedAccount(user) ||
+            (!user.isMinorProfile && (user.isPlayer || user.role == 'fan')));
+  }
+
+  bool _canInvite(AppUser user) {
+    return _isAdminManagedAccount(user) ||
+        (user.uid == 'adfoot-support' && user.role == 'fan');
+  }
+
+  Widget _trustCell(AppUser user, Widget status) {
+    if (!_canReviewPendingProfile(user)) return status;
+    return TextButton(
+      style: TextButton.styleFrom(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+      ),
+      onPressed: _actionInFlightUid == user.uid
+          ? null
+          : () => _verifyManagedAccountProfile(user),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [status, const Text('Revalider le profil')],
+      ),
+    );
+  }
+
   String _verifyProfileActionLabel(AppUser user) {
     return user.profileVerificationNeedsReview
-        ? 'Réexaminer le profil'
+        ? 'Revalider le profil'
         : 'Certifier le profil';
   }
 
@@ -427,7 +462,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
   }
 
   Future<void> _resendManagedAccountInvite(AppUser user) async {
-    if (!_isAdminManagedAccount(user)) {
+    if (!_canInvite(user)) {
       showAdminFeedback(
         title: 'Action indisponible',
         message:
@@ -534,7 +569,13 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
                     : Icons.remove_moderator_outlined,
                 size: 18,
               ),
-              label: Text(verifying ? 'Certifier' : 'Retirer'),
+              label: Text(
+                verifying
+                    ? (user.profileVerificationNeedsReview
+                          ? 'Revalider'
+                          : 'Certifier')
+                    : 'Retirer',
+              ),
             ),
           ],
         );
@@ -679,7 +720,9 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
   }
 
   Future<void> _verifyManagedAccountProfile(AppUser user) async {
-    if (!_canManageProfileVerification(user) || user.isMinorProfile) {
+    if ((!_canManageProfileVerification(user) &&
+            !_canReviewPendingProfile(user)) ||
+        user.isMinorProfile) {
       showAdminFeedback(
         title: 'Action indisponible',
         message:
@@ -739,7 +782,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
   }
 
   Future<void> _unverifyManagedAccountProfile(AppUser user) async {
-    if (!_canManageProfileVerification(user)) {
+    if (!_canWithdrawCertification(user)) {
       showAdminFeedback(
         title: 'Action indisponible',
         message:
@@ -984,7 +1027,11 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
               ? 'Retirer la certification'
               : _verifyProfileActionLabel(user),
           color: user.profileVerified ? AdminTheme.warning : AdminTheme.success,
-          onPressed: canVerify && (user.profileVerified || !user.isMinorProfile)
+          onPressed:
+              (canVerify ||
+                      _canReviewPendingProfile(user) ||
+                      _canWithdrawCertification(user)) &&
+                  (user.profileVerified || !user.isMinorProfile)
               ? () {
                   if (user.profileVerified) {
                     _unverifyManagedAccountProfile(user);
@@ -1051,18 +1098,18 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
             color: AdminTheme.warning,
             onPressed: () => _revokeApprovedContractProof(user),
           ),
-        if (isManaged) ...[
+        if (isManaged)
           AdminRowAction(
             icon: Icons.manage_accounts_outlined,
             label: 'Changer le rôle',
             onPressed: () => _changeManagedAccountRole(user),
           ),
+        if (_canInvite(user))
           AdminRowAction(
             icon: Icons.mark_email_read_outlined,
             label: 'Renvoyer l’invitation',
             onPressed: () => _resendManagedAccountInvite(user),
           ),
-        ],
         if (user.isPlayer && user.isMinorProfile)
           AdminRowAction(
             icon: Icons.shield_outlined,
@@ -1113,6 +1160,11 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
           : null,
       onClose: _closeDetail,
       actions: [
+        if (user.uid == 'adfoot-support' && _canInvite(user))
+          OutlinedButton(
+            onPressed: busy ? null : () => _resendManagedAccountInvite(user),
+            child: const Text('Renvoyer l’invitation'),
+          ),
         if (canVerify)
           OutlinedButton(
             onPressed: busy ? null : () => _editManagedAccountProfile(user),
@@ -1133,7 +1185,10 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
             onPressed: busy ? null : () => _revokeApprovedContractProof(user),
             child: const Text('Révoquer le statut contractuel'),
           ),
-        if (canVerify && (user.profileVerified || !user.isMinorProfile))
+        if ((canVerify ||
+                _canReviewPendingProfile(user) ||
+                _canWithdrawCertification(user)) &&
+            (user.profileVerified || !user.isMinorProfile))
           ElevatedButton(
             onPressed: busy
                 ? null
@@ -1168,15 +1223,18 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
         ),
         AdminDataCardField(
           label: 'Confiance',
-          value: Text(
-            user.profileTrustLabel,
-            style: TextStyle(
-              color: user.profileVerified
-                  ? AdminTheme.success
-                  : user.profileVerificationNeedsReview
-                  ? AdminTheme.warning
-                  : AdminTheme.textMuted,
-              fontWeight: FontWeight.w600,
+          value: _trustCell(
+            user,
+            Text(
+              user.profileTrustLabel,
+              style: TextStyle(
+                color: user.profileVerified
+                    ? AdminTheme.success
+                    : user.profileVerificationNeedsReview
+                    ? AdminTheme.warning
+                    : AdminTheme.textMuted,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ),
@@ -1453,17 +1511,20 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
                     ? 'Compte administré'
                     : user.profileLevelLabel,
               ),
-              Text(
-                user.profileTrustLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AdminType.caption.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: user.profileVerified
-                      ? AdminTheme.success
-                      : user.profileVerificationNeedsReview
-                      ? AdminTheme.warning
-                      : AdminTheme.textMuted,
+              _trustCell(
+                user,
+                Text(
+                  user.profileTrustLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AdminType.caption.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: user.profileVerified
+                        ? AdminTheme.success
+                        : user.profileVerificationNeedsReview
+                        ? AdminTheme.warning
+                        : AdminTheme.textMuted,
+                  ),
                 ),
               ),
               AdminAccountStatusChips(user: user),
@@ -1562,7 +1623,9 @@ class _ContractProofRevokeReasonDialogState
               'La fiche publique cessera d’afficher le statut contractuel '
               'approuvé. Cette révocation reste possible même si le fichier '
               'justificatif a déjà été purgé.',
-              style: AdminType.caption.copyWith(color: AdminTheme.textSecondary),
+              style: AdminType.caption.copyWith(
+                color: AdminTheme.textSecondary,
+              ),
             ),
             const SizedBox(height: AdminTheme.space3),
             TextField(
@@ -1592,7 +1655,9 @@ class _ContractProofRevokeReasonDialogState
             backgroundColor: AdminTheme.dangerText,
             foregroundColor: AdminTheme.background,
           ),
-          onPressed: canSubmit ? () => Navigator.of(context).pop(trimmed) : null,
+          onPressed: canSubmit
+              ? () => Navigator.of(context).pop(trimmed)
+              : null,
           icon: const Icon(Icons.gavel_rounded),
           label: const Text('Révoquer'),
         ),

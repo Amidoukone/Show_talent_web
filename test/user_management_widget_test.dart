@@ -52,8 +52,64 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Invitation renvoyée'), findsNothing);
-    expect(find.textContaining('L’envoi automatique a échoué.'), findsOneWidget);
+    expect(
+      find.textContaining('L’envoi automatique a échoué.'),
+      findsOneWidget,
+    );
     expect(find.text('https://example.invalid/demo'), findsOneWidget);
+    Navigator.of(tester.element(find.byType(AlertDialog))).pop();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('le support reçoit une invitation sans rôle administré', (
+    tester,
+  ) async {
+    addTearDown(Get.reset);
+    String? invited;
+    final controller = TestUserController(
+      users: [
+        buildTestUser(
+          uid: 'adfoot-support',
+          nom: 'Adfoot Support',
+          email: 'support@adfoot.org',
+          role: 'fan',
+          createdByAdmin: false,
+        ),
+      ],
+    );
+    await pumpAdminTestApp(
+      tester,
+      UserManagementWidget(
+        selectedRole: 'Tous',
+        userController: controller,
+        managedAccountService: ManagedAccountService(
+          callableExecutor: (name, payload) async {
+            expect(name, 'resendManagedAccountInvite');
+            invited = payload['uid'] as String?;
+            return {
+              'success': true,
+              'data': {
+                'uid': invited,
+                'email': 'support@adfoot.org',
+                'role': 'fan',
+                'existingUser': true,
+                'inviteEmailSent': true,
+              },
+            };
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final menu = find.byType(PopupMenuButton<int>);
+    await tester.ensureVisible(menu);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(find.text('Changer le rôle'), findsNothing);
+    await tester.tap(find.text('Renvoyer l’invitation'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(invited, 'adfoot-support');
     Navigator.of(tester.element(find.byType(AlertDialog))).pop();
     await tester.pumpAndSettle();
   });
@@ -347,6 +403,7 @@ void main() {
   testWidgets('pending profile verification is surfaced for admin review', (
     tester,
   ) async {
+    String? reviewed;
     final controller = TestUserController(
       users: [
         buildTestUser(
@@ -354,7 +411,7 @@ void main() {
           nom: 'Player Pending',
           email: 'pending@example.com',
           role: 'joueur',
-          createdByAdmin: true,
+          createdByAdmin: false,
           position: 'Milieu',
           team: 'Academy A',
           profileVerificationStatus: 'pending',
@@ -368,7 +425,14 @@ void main() {
       UserManagementWidget(
         selectedRole: 'Tous',
         userController: controller,
-        managedAccountService: buildService(),
+        managedAccountService: ManagedAccountService(
+          callableExecutor: (name, payload) async {
+            expect(name, 'updateManagedAccountProfile');
+            expect(payload['patch']['profileVerificationStatus'], 'verified');
+            reviewed = payload['uid'] as String;
+            return {'success': true};
+          },
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -381,6 +445,51 @@ void main() {
 
     // L'action de réexamen est posée sur la ligne, pas enfouie dans un
     // menu : son libellé est celui de son infobulle.
-    expect(find.byTooltip('Réexaminer le profil'), findsOneWidget);
+    final button = find.widgetWithText(TextButton, 'Revalider le profil');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Revalider'));
+    await tester.pumpAndSettle();
+    expect(reviewed, 'player-pending');
   });
+  testWidgets(
+    'la certification d’un joueur inscrit par son club peut être retirée',
+    (tester) async {
+      String? uid;
+      final controller = TestUserController(
+        users: [
+          buildTestUser(
+            uid: 'club-player',
+            nom: 'Joueur',
+            email: 'player@example.invalid',
+            role: 'joueur',
+            profileVerified: true,
+          ),
+        ],
+      );
+      await pumpAdminTestApp(
+        tester,
+        UserManagementWidget(
+          selectedRole: 'Tous',
+          userController: controller,
+          managedAccountService: ManagedAccountService(
+            callableExecutor: (name, payload) async {
+              expect(name, 'updateManagedAccountProfile');
+              expect(payload['patch']['profileVerified'], false);
+              uid = payload['uid'] as String;
+              return {'success': true};
+            },
+          ),
+        ),
+      );
+      final action = find.byTooltip('Retirer la certification');
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retirer'));
+      await tester.pumpAndSettle();
+      expect(uid, 'club-player');
+    },
+  );
 }

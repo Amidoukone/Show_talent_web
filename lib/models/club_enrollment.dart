@@ -93,10 +93,15 @@ class ClubEnrollment {
   /// repérer un renouvellement à préparer sans ouvrir chaque ligne. Les champs
   /// lus restent exactement les mêmes des deux côtés.
   bool expiresSoon({DateTime? now}) {
-    if (!active) return false;
+    if (!granted) return false;
     final deadline = validUntil;
     if (deadline == null) return false;
     final reference = now ?? DateTime.now();
+    // Recalculé ici plutôt que délégué à `active`/`expired`, qui lisent
+    // toujours l'horloge réelle : sinon l'override `now` ne protégerait pas
+    // ce calcul contre le temps qui passe entre l'écriture d'un test et son
+    // exécution.
+    if (!deadline.isAfter(reference)) return false;
     return deadline.isBefore(reference.add(renewalWarningWindow));
   }
 

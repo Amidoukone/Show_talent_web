@@ -174,8 +174,17 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
   }
 
   bool _canInvite(AppUser user) {
-    return _isAdminManagedAccount(user) ||
-        (user.uid == 'adfoot-support' && user.role == 'fan');
+    return _isAdminManagedAccount(user) || _isProtectedSupportAccount(user);
+  }
+
+  /// Le compte nommé dans `config/messaging.supportUids` (aujourd'hui
+  /// `adfoot-support`) : le désactiver, le supprimer ou changer son rôle
+  /// fermerait la messagerie médiatisée pour toute la plateforme, et le
+  /// serveur (`assertNotProtectedSupportTarget`, dépôt mobile) refuse déjà
+  /// ces trois actions. Les boutons le reflètent ici plutôt que de les
+  /// laisser échouer après clic.
+  bool _isProtectedSupportAccount(AppUser user) {
+    return user.uid == 'adfoot-support' && user.role == 'fan';
   }
 
   Widget _trustCell(AppUser user, Widget status) {
@@ -1049,9 +1058,13 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
               ? (user.awaitsGuardianConsent
                     ? 'Enregistrez d’abord l’accord parental avant de réactiver l’accès'
                     : 'Réactiver l’accès')
-              : 'Suspendre l’accès',
+              : (_isProtectedSupportAccount(user)
+                    ? 'Tient la messagerie médiatisée : suspension refusée par le serveur'
+                    : 'Suspendre l’accès'),
           color: user.authDisabled ? AdminTheme.success : AdminTheme.warning,
-          onPressed: user.authDisabled && user.awaitsGuardianConsent
+          onPressed:
+              (user.authDisabled && user.awaitsGuardianConsent) ||
+                  (!user.authDisabled && _isProtectedSupportAccount(user))
               ? null
               : () {
                   if (user.authDisabled) {
@@ -1119,9 +1132,13 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
           ),
         AdminRowAction(
           icon: Icons.delete_outline_rounded,
-          label: 'Supprimer',
+          label: _isProtectedSupportAccount(user)
+              ? 'Tient la messagerie médiatisée : suppression refusée par le serveur'
+              : 'Supprimer',
           color: AdminTheme.danger,
-          onPressed: () => _deleteManagedAccount(user),
+          onPressed: _isProtectedSupportAccount(user)
+              ? null
+              : () => _deleteManagedAccount(user),
         ),
       ],
     );
@@ -1160,7 +1177,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
           : null,
       onClose: _closeDetail,
       actions: [
-        if (user.uid == 'adfoot-support' && _canInvite(user))
+        if (_isProtectedSupportAccount(user) && _canInvite(user))
           OutlinedButton(
             onPressed: busy ? null : () => _resendManagedAccountInvite(user),
             child: const Text('Renvoyer l’invitation'),

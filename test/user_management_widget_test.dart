@@ -115,6 +115,69 @@ void main() {
   });
 
   testWidgets(
+    'le compte adfoot-support garde ses boutons suspendre/supprimer désarmés',
+    (tester) async {
+      addTearDown(Get.reset);
+      final controller = TestUserController(
+        users: [
+          buildTestUser(
+            uid: 'adfoot-support',
+            nom: 'Adfoot Support',
+            email: 'support@adfoot.org',
+            role: 'fan',
+            createdByAdmin: false,
+          ),
+        ],
+      );
+      await pumpAdminTestApp(
+        tester,
+        UserManagementWidget(
+          selectedRole: 'Tous',
+          userController: controller,
+          managedAccountService: ManagedAccountService(
+            callableExecutor: (_, _) async {
+              fail('aucun callable ne doit être appelé : les boutons sont désarmés');
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final lockButton = find.ancestor(
+        of: find.byIcon(Icons.lock_outline_rounded),
+        matching: find.byType(IconButton),
+      );
+      expect(lockButton, findsOneWidget);
+      expect(tester.widget<IconButton>(lockButton).onPressed, isNull);
+      expect(
+        find.byTooltip(
+          'Tient la messagerie médiatisée : suspension refusée par le serveur',
+        ),
+        findsOneWidget,
+      );
+
+      // « Supprimer » vit dans le menu « … » : l'ouvrir avant de lire son
+      // état, puisque itemBuilder n'est évalué qu'à ce moment-là.
+      final menu = find.byType(PopupMenuButton<int>);
+      await tester.ensureVisible(menu);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+
+      const disabledDeleteLabel =
+          'Tient la messagerie médiatisée : suppression refusée par le serveur';
+      final deleteItem = find.widgetWithText(
+        PopupMenuItem<int>,
+        disabledDeleteLabel,
+      );
+      expect(deleteItem, findsOneWidget);
+      expect(tester.widget<PopupMenuItem<int>>(deleteItem).enabled, isFalse);
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
     'an incomplete Auth deletion is explained after the admin action',
     (tester) async {
       addTearDown(Get.reset);

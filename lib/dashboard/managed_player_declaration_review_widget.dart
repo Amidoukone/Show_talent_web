@@ -156,6 +156,31 @@ class _ManagedPlayerDeclarationReviewWidgetState
 
     if (verdict == null || !mounted) return;
 
+    // La structure peut archiver ce joueur pendant que la boîte de dialogue
+    // est ouverte : `declaration` est capturée au moment du clic sur
+    // « Examiner » et ne se met pas à jour avec le flux temps réel du
+    // contrôleur. Sans cette relecture, approuver republierait les faits —
+    // et réactiverait un mineur jamais encore approuvé — sur un joueur que
+    // la structure a entre-temps cessé de gérer. Refuser reste sûr dans
+    // tous les cas : voir le commentaire de _archivedTooltip.
+    if (verdict.approved) {
+      final stillApprovable = _controller.pendingDeclarations.any(
+        (item) => item.id == declaration.id && !item.archived,
+      );
+      if (!stillApprovable) {
+        setState(() => _actionId = null);
+        showAdminFeedback(
+          title: 'Approbation impossible',
+          message:
+              'La structure a retiré ce joueur de sa gestion pendant '
+              'l’examen : cette déclaration ne peut plus être approuvée.',
+          tone: AdminBannerTone.danger,
+          position: SnackPosition.BOTTOM,
+        );
+        return;
+      }
+    }
+
     setState(() => _actionId = declaration.id);
 
     final response = await _controller.reviewDeclaration(

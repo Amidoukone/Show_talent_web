@@ -134,9 +134,12 @@ class ManagedPlayerDeclarationController extends GetxController {
 
   void _listenPendingDeclarations({int limit = _initialLoadLimit}) {
     if (FirebaseAuth.instance.currentUser == null) {
-      pendingDeclarations.clear();
-      lastError.value = '';
-      isLoading.value = false;
+      // Même nettoyage que `_stopStream(clearData: true)`, et pas un
+      // sous-ensemble : sans l'annulation de l'abonnement en cours, un flux
+      // encore ouvert continuerait d'écrire dans `pendingDeclarations` après
+      // ce retour, et `hasMore`/`_loadLimit` resteraient périmés pour le
+      // prochain « Charger plus ».
+      _stopStream(clearData: true);
       return;
     }
 
@@ -184,7 +187,13 @@ class ManagedPlayerDeclarationController extends GetxController {
   }
 
   /// Étend la fenêtre suivie, pour le bouton « Charger plus ».
+  ///
+  /// Même garde qu'au début de [refreshDeclarations] : `hasMore` ne peut pas
+  /// valoir `true` en QA visuelle aujourd'hui (le flux n'y est jamais
+  /// ouvert), mais rien ne garantit que ça reste vrai, et `_pendingQuery`
+  /// déréférence `_firestore!`, qui est `null` dans ce mode.
   Future<void> loadMoreDeclarations() async {
+    if (_visualQaMode) return;
     if (hasMore.value) {
       _listenPendingDeclarations(limit: _loadLimit + _loadMoreIncrement);
     }

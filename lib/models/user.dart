@@ -468,6 +468,7 @@ class AppUser {
           'agreementRef': clubEnrollment.agreementRef,
           'grantedAt': clubEnrollment.grantedAt,
           'validUntil': clubEnrollment.validUntil,
+          'managedPlayerLimit': clubEnrollment.managedPlayerLimit,
         },
       if (clubEnrollmentRevocationPending)
         'clubEnrollmentRevocation': {'state': 'pending'},

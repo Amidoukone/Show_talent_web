@@ -270,6 +270,18 @@ endClubLinkAction = AdminCallableActionDescriptor(
   isConnectedInUi: true,
 );
 
+const AdminCallableActionDescriptor
+reviewManagedPlayerDeclarationAction = AdminCallableActionDescriptor(
+  id: 'review_managed_player_declaration',
+  label: 'Examiner une déclaration de joueur géré',
+  callableName: 'reviewManagedPlayerDeclaration',
+  summary:
+      "Approuve ou refuse ce qu’une structure habilitée a déclaré pour un joueur sans compte propre. Pour un mineur jamais encore approuvé, exige l’accord parental consigné par l’administration — jamais une case cochée par la structure elle-même.",
+  uiSurfaces: ['ManagedPlayerDeclarationReviewWidget'],
+  isAvailableInBackend: true,
+  isConnectedInUi: true,
+);
+
 const AdminCallableActionDescriptor setContactIntakeFollowUpAction =
     AdminCallableActionDescriptor(
       id: 'admin_set_contact_intake_follow_up',
@@ -325,6 +337,7 @@ const List<AdminCallableActionDescriptor> adminCallableActions = [
   deleteVideoAction,
   reviewContractStatusProofAction,
   endClubLinkAction,
+  reviewManagedPlayerDeclarationAction,
   setContactIntakeFollowUpAction,
   deleteContactIntakeAction,
   deleteContactIntakeConversationAction,

@@ -31,6 +31,7 @@ class ClubEnrollment {
     this.grantedAt,
     this.validUntil,
     this.agreementRef,
+    this.managedPlayerLimit = 0,
   });
 
   /// Si une habilitation a été enregistrée un jour.
@@ -53,10 +54,26 @@ class ClubEnrollment {
   /// seule.
   final String? agreementRef;
 
+  /// Plafond de joueurs gérés (sans compte) que ce club peut déclarer.
+  ///
+  /// Distinct du droit d'enrôler lui-même : un club peut être habilité
+  /// (`active`) avec un plafond à zéro, et `declareManagedPlayer` refuse
+  /// alors toute déclaration. Zéro par défaut, y compris sur une
+  /// habilitation accordée avant que ce plafond n'existe — la capacité est
+  /// additive, jamais rétroactive, exactement comme `readClubEnrollmentRight`
+  /// côté serveur.
+  final int managedPlayerLimit;
+
   static const ClubEnrollment absent = ClubEnrollment();
 
   /// Durée maximale accordable en un appel, alignée sur le callable.
   static const Duration maxValidity = Duration(days: 5 * 365);
+
+  /// Bornes acceptées par `setClubEnrollmentRight` pour ce plafond.
+  static const int maxManagedPlayerLimit = 5000;
+
+  static bool isManagedPlayerLimitValid(int value) =>
+      value >= 0 && value <= maxManagedPlayerLimit;
 
   static bool isGrantDateValid(DateTime deadline) {
     final now = DateTime.now();
@@ -77,6 +94,14 @@ class ClubEnrollment {
 
   /// Si l'habilitation autorise un enrôlement maintenant.
   bool get active => granted && !expired;
+
+  /// Si ce club peut déclarer un joueur géré maintenant.
+  ///
+  /// `active` ne suffit pas : un club peut rester habilité avec un plafond à
+  /// zéro, exactement ce que `declareManagedPlayer` refuse côté serveur
+  /// (`assertUnderManagedPlayerLimit`). Les deux conditions sont distinctes
+  /// et doivent rester vérifiées ensemble ici comme là-bas.
+  bool get canDeclareManagedPlayers => active && managedPlayerLimit > 0;
 
   /// Délai au-delà duquel une échéance n'est pas encore une alerte.
   ///
@@ -126,6 +151,16 @@ class ClubEnrollment {
     return null;
   }
 
+  /// Même règle de lecture que `readClubEnrollmentRight` : une valeur
+  /// positive est tronquée à l'entier, tout le reste vaut absence de
+  /// plafond.
+  static int _readManagedPlayerLimit(Object? value) {
+    if (value is num && value.isFinite && value > 0) {
+      return value.floor();
+    }
+    return 0;
+  }
+
   factory ClubEnrollment.fromMap(Object? raw) {
     if (raw is! Map) return absent;
     final map = Map<String, dynamic>.from(raw);
@@ -135,6 +170,7 @@ class ClubEnrollment {
       grantedAt: _readDate(map['grantedAt']),
       validUntil: _readDate(map['validUntil']),
       agreementRef: (reference == null || reference.isEmpty) ? null : reference,
+      managedPlayerLimit: _readManagedPlayerLimit(map['managedPlayerLimit']),
     );
   }
 }

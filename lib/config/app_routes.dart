@@ -42,6 +42,8 @@ class AppRoutes {
     'rattachements': 10,
     'contact-leaks': 11,
     'coordonnees-retirees': 11,
+    'managed-players': 12,
+    'joueurs-geres': 12,
   };
 
   @visibleForTesting

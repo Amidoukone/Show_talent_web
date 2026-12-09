@@ -290,6 +290,48 @@ class AdminContentService {
     );
   }
 
+  /// Approuve ou refuse une déclaration de joueur géré.
+  ///
+  /// Approuver fait ce que `confirmClubLink` fait pour un joueur à compte —
+  /// publier les faits acceptés et valoir soumission du dossier — sauf qu'il
+  /// n'y a personne d'autre pour le faire ici. Pour un mineur jamais encore
+  /// approuvé, le serveur exige [guardianConsent] au même format que partout
+  /// ailleurs dans le dépôt mobile (`validateGuardianConsent`) : c'est le
+  /// moment où l'administration consigne que la structure, responsable de
+  /// l'avoir obtenu par son accord signé, l'a effectivement obtenu — jamais
+  /// une case cochée dans la déclaration elle-même.
+  Future<AdminActionResponse> reviewManagedPlayerDeclaration({
+    required String declarationId,
+    required String decision,
+    String? rejectionReason,
+    Map<String, dynamic>? guardianConsent,
+  }) {
+    final normalizedId = declarationId.trim();
+    if (normalizedId.isEmpty) {
+      return Future.value(
+        AdminActionResponse.failure(
+          code: 'invalid_declaration_id',
+          message: 'Aucune déclaration désignée.',
+        ),
+      );
+    }
+
+    final normalizedReason = rejectionReason?.trim();
+
+    return _callable(
+      'reviewManagedPlayerDeclaration',
+      payload: <String, dynamic>{
+        'declarationId': normalizedId,
+        'decision': decision,
+        if (normalizedReason != null && normalizedReason.isNotEmpty)
+          'rejectionReason': normalizedReason,
+        if (guardianConsent != null) 'guardianConsent': guardianConsent,
+      },
+      fallbackMessage:
+          'Examen de la déclaration impossible pour le moment. Réessayez.',
+    );
+  }
+
   Future<AdminActionResponse> setContactIntakeFollowUp({
     required String contactIntakeId,
     required String status,

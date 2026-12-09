@@ -353,5 +353,41 @@ void main() {
         reason: 'sans terme choisi, accorder reste impossible',
       );
     });
+
+    testWidgets('le plafond de joueurs geres part a zero par defaut', (
+      tester,
+    ) async {
+      await _pumpDialog(tester);
+
+      expect(find.textContaining('Plafond actuel : aucun'), findsOneWidget);
+      expect(
+        find.text('Plafond de joueurs gérés (sans compte)'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+      'un plafond hors bornes desarme le bouton et le dit en clair',
+      (tester) async {
+        await _pumpDialog(
+          tester,
+          validUntil: DateTime.now().add(const Duration(days: 300)),
+        );
+
+        // Un terme deja valide, pour isoler ce que le plafond change seul
+        // sur le bouton.
+        await tester.enterText(find.byType(TextField).last, '5001');
+        await tester.pump();
+
+        expect(
+          find.textContaining('Entrez un entier entre 0 et 5000'),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+          isNull,
+        );
+      },
+    );
   });
 }

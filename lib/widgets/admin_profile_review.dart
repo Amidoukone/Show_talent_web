@@ -298,6 +298,12 @@ class ProfileReviewContent extends StatelessWidget {
         label: 'Accord signé',
         value: enrollment.agreementRef ?? 'Aucune référence',
       ),
+      _ProfileReviewItem(
+        label: 'Plafond joueurs gérés',
+        value: enrollment.managedPlayerLimit > 0
+            ? '${enrollment.managedPlayerLimit} sans compte'
+            : 'Aucun',
+      ),
       if (enrollment.expiresSoon())
         _ProfileReviewItem(
           label: 'À préparer',
@@ -306,8 +312,13 @@ class ProfileReviewContent extends StatelessWidget {
               'par un accord signé, qui prend des semaines.',
         ),
       _ProfileReviewItem.boolean(
-        label: 'Peut déclarer des joueurs aujourd’hui',
-        value: enrollment.active,
+        // Spécifiquement « gérés » : `active` seul gouverne toujours
+        // l'enrôlement ordinaire (enrollClubPlayer) ; un intitulé générique
+        // ici annoncerait « Non » pour un club activement habilité mais dont
+        // le plafond de joueurs gérés est à zéro, ce qui serait trompeur sur
+        // sa capacité réelle à enrôler des joueurs à compte.
+        label: 'Peut déclarer des joueurs gérés aujourd’hui',
+        value: enrollment.canDeclareManagedPlayers,
       ),
     ];
   }

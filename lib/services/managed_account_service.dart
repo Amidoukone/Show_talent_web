@@ -234,6 +234,7 @@ class ManagedAccountService {
     required String uid,
     required String agreementRef,
     required DateTime validUntil,
+    required int managedPlayerLimit,
   }) async {
     final normalizedUid = uid.trim();
     if (normalizedUid.isEmpty) {
@@ -256,6 +257,15 @@ class ManagedAccountService {
       );
     }
 
+    if (!ClubEnrollment.isManagedPlayerLimitValid(managedPlayerLimit)) {
+      throw ArgumentError.value(
+        managedPlayerLimit,
+        'managedPlayerLimit',
+        'Le plafond de joueurs gérés doit être un entier entre 0 et '
+            '${ClubEnrollment.maxManagedPlayerLimit}.',
+      );
+    }
+
     await _callable(
       'setClubEnrollmentRight',
       payload: <String, dynamic>{
@@ -263,6 +273,7 @@ class ManagedAccountService {
         'granted': true,
         'agreementRef': normalizedReference,
         'validUntil': validUntil.toUtc().toIso8601String(),
+        'managedPlayerLimit': managedPlayerLimit,
       },
     );
   }

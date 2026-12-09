@@ -876,6 +876,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
         uid: user.uid,
         agreementRef: decision.agreementRef!,
         validUntil: decision.validUntil!,
+        managedPlayerLimit: decision.managedPlayerLimit!,
       ),
       successMessage:
           '${user.nom} peut désormais déclarer ses joueurs, accord ${decision.agreementRef}.',

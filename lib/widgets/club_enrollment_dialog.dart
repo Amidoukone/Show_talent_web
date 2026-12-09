@@ -18,13 +18,15 @@ class ClubEnrollmentDecision {
   const ClubEnrollmentDecision.grant({
     required this.agreementRef,
     required this.validUntil,
+    required this.managedPlayerLimit,
   }) : revoke = false,
        reason = null;
 
   const ClubEnrollmentDecision.revoke({this.reason})
     : revoke = true,
       agreementRef = null,
-      validUntil = null;
+      validUntil = null,
+      managedPlayerLimit = null;
 
   /// Si la décision est un retrait.
   final bool revoke;
@@ -34,6 +36,11 @@ class ClubEnrollmentDecision {
 
   /// Terme de l'habilitation, obligatoire pour accorder.
   final DateTime? validUntil;
+
+  /// Plafond de joueurs gérés (sans compte) que ce club peut déclarer,
+  /// obligatoire pour accorder. Distinct du terme : un club peut rester
+  /// habilité sans jamais pouvoir déclarer personne si ce plafond est à zéro.
+  final int? managedPlayerLimit;
 
   /// Motif du retrait, consigné sur le club et sur ce qu'il a déclaré.
   final String? reason;
@@ -73,6 +80,7 @@ class ClubEnrollmentDialog extends StatefulWidget {
 class _ClubEnrollmentDialogState extends State<ClubEnrollmentDialog> {
   late final TextEditingController _agreementController;
   late final TextEditingController _reasonController;
+  late final TextEditingController _managedPlayerLimitController;
   late final AdminDocumentService _documentService;
 
   DateTime? _validUntil;
@@ -93,6 +101,9 @@ class _ClubEnrollmentDialogState extends State<ClubEnrollmentDialog> {
       text: _current.agreementRef ?? '',
     );
     _reasonController = TextEditingController();
+    _managedPlayerLimitController = TextEditingController(
+      text: '${_current.managedPlayerLimit}',
+    );
     _validUntil = _current.validUntil;
     _revoking = _user.clubEnrollmentRevocationPending;
     _documentService =
@@ -107,8 +118,13 @@ class _ClubEnrollmentDialogState extends State<ClubEnrollmentDialog> {
   void dispose() {
     _agreementController.dispose();
     _reasonController.dispose();
+    _managedPlayerLimitController.dispose();
     super.dispose();
   }
+
+  /// Le plafond saisi, ou `null` quand le champ n'est pas un entier valide.
+  int? get _managedPlayerLimit =>
+      int.tryParse(_managedPlayerLimitController.text.trim());
 
   /// Lit le dossier des accords du club.
   ///
@@ -257,9 +273,12 @@ class _ClubEnrollmentDialogState extends State<ClubEnrollmentDialog> {
     if (_busyOnDocument) return false;
     if (_user.clubEnrollmentRevocationPending) return _revoking;
     if (_revoking) return _current.granted;
+    final limit = _managedPlayerLimit;
     return _agreementController.text.trim().isNotEmpty &&
         _validUntil != null &&
-        ClubEnrollment.isGrantDateValid(_validUntil!);
+        ClubEnrollment.isGrantDateValid(_validUntil!) &&
+        limit != null &&
+        ClubEnrollment.isManagedPlayerLimitValid(limit);
   }
 
   void _submit() {
@@ -279,6 +298,7 @@ class _ClubEnrollmentDialogState extends State<ClubEnrollmentDialog> {
       ClubEnrollmentDecision.grant(
         agreementRef: _agreementController.text.trim(),
         validUntil: _validUntil!,
+        managedPlayerLimit: _managedPlayerLimit!,
       ),
     );
   }
@@ -392,6 +412,14 @@ class _ClubEnrollmentDialogState extends State<ClubEnrollmentDialog> {
                     : 'État actuel : ${_current.statusLabel}, accord $agreement',
                 style: const TextStyle(color: AdminTheme.textSecondary),
               ),
+              const SizedBox(height: 4),
+              _caption(
+                _current.managedPlayerLimit > 0
+                    ? 'Plafond actuel : ${_current.managedPlayerLimit} '
+                          'joueur(s) géré(s) sans compte.'
+                    : 'Plafond actuel : aucun — ce club ne peut déclarer '
+                          'aucun joueur géré pour le moment.',
+              ),
               if (_current.validUntil != null) ...[
                 const SizedBox(height: 4),
                 _caption(
@@ -504,6 +532,33 @@ class _ClubEnrollmentDialogState extends State<ClubEnrollmentDialog> {
                   'un droit que personne ne revisite finit par survivre à '
                   'l’accord qu’il représente.',
                 ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _managedPlayerLimitController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Plafond de joueurs gérés (sans compte)',
+                    hintText: '0',
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 8),
+                if (_managedPlayerLimit == null ||
+                    !ClubEnrollment.isManagedPlayerLimitValid(
+                      _managedPlayerLimit!,
+                    ))
+                  _caption(
+                    'Entrez un entier entre 0 et '
+                    '${ClubEnrollment.maxManagedPlayerLimit}.',
+                    color: AdminTheme.danger,
+                  )
+                else
+                  _caption(
+                    'Un club habilité mais sans plafond ne peut déclarer '
+                    'aucun joueur géré : c’est un plafond séparé du droit '
+                    'd’enrôler lui-même.',
+                  ),
               ],
             ],
           ),

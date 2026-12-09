@@ -287,8 +287,38 @@ class _MessageCard extends StatelessWidget {
   final String message;
   final VoidCallback onCopy;
 
+  /// En deçà de cette largeur, le bouton de copie — libellé long, « Copier
+  /// version WhatsApp » — affame la colonne `Expanded` du titre dans la
+  /// `Row` : le texte retombe alors caractère par caractère plutôt que de
+  /// se lire normalement. Empiler plutôt que de forcer une ligne.
+  static const double _stackBelowWidth = 420;
+
   @override
   Widget build(BuildContext context) {
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            color: AdminTheme.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          description,
+          style: const TextStyle(color: AdminTheme.textSecondary, height: 1.4),
+        ),
+      ],
+    );
+    final copyButton = OutlinedButton.icon(
+      onPressed: onCopy,
+      icon: const Icon(Icons.copy, size: 18),
+      label: Text(copyLabel),
+    );
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -300,38 +330,24 @@ class _MessageCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: AdminTheme.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      description,
-                      style: const TextStyle(
-                        color: AdminTheme.textSecondary,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              OutlinedButton.icon(
-                onPressed: onCopy,
-                icon: const Icon(Icons.copy, size: 18),
-                label: Text(copyLabel),
-              ),
-            ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth < _stackBelowWidth) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [header, const SizedBox(height: 10), copyButton],
+                );
+              }
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: header),
+                  const SizedBox(width: 12),
+                  copyButton,
+                ],
+              );
+            },
           ),
           const SizedBox(height: 10),
           SelectableText(

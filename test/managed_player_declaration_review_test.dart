@@ -175,6 +175,19 @@ void main() {
       expect(declaration.isPendingReview, isFalse);
     });
 
+    test('retiree par la structure avant examen a son propre libelle', () {
+      final declaration = _declaration(
+        id: 'd1',
+        managedPlayerUid: 'p',
+        clubUid: 'c',
+        status: ManagedPlayerDeclaration.statusWithdrawn,
+        archived: true,
+      );
+
+      expect(declaration.isWithdrawn, isTrue);
+      expect(declaration.statusLabel, 'Retirée par la structure');
+    });
+
     test('approuvee et refusee ont leur libelle propre', () {
       expect(
         _declaration(

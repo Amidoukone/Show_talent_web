@@ -46,6 +46,16 @@ class ManagedPlayerDeclaration {
   /// Examinée et refusée.
   static const String statusRejected = 'rejected';
 
+  /// Retirée par la structure avant tout examen (archiveManagedPlayer ou la
+  /// fermeture de son compte) -- jamais "rejected" : Adfoot ne l'a pas
+  /// refusée, la structure a cessé de gérer le joueur concerné. Dépôt
+  /// mobile, `functions/src/managed_players.ts`. `archived` est déjà vrai
+  /// dans ce cas et prime partout où ce statut est affiché ici ; cette
+  /// valeur n'apparaît donc jamais dans [ManagedPlayerDeclarationController]
+  /// (filtré sur [statusPendingReview]) mais est nommée ici pour rester en
+  /// vue de ce que l'autre dépôt écrit.
+  static const String statusWithdrawn = 'withdrawn';
+
   /// Les deux seuls verdicts que `reviewManagedPlayerDeclaration` accepte.
   static const String decisionApprove = 'approve';
   static const String decisionReject = 'reject';
@@ -92,6 +102,7 @@ class ManagedPlayerDeclaration {
   bool get isPendingReview => status == statusPendingReview;
   bool get isApproved => status == statusApproved;
   bool get isRejected => status == statusRejected;
+  bool get isWithdrawn => status == statusWithdrawn;
 
   /// Ce que le portail affiche sur la ligne d'une déclaration.
   String get statusLabel {
@@ -102,6 +113,8 @@ class ManagedPlayerDeclaration {
         return 'Approuvée';
       case statusRejected:
         return 'Refusée';
+      case statusWithdrawn:
+        return 'Retirée par la structure';
       default:
         // Un état inconnu vient d'une écriture que ce portail ne connaît pas
         // encore. Le montrer tel quel vaut mieux que de le traduire au

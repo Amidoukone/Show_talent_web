@@ -43,8 +43,8 @@ jobs:
           path: admin-repo
       # Cross-repo checkout: the contract check reads files from the sibling
       # mobile repo (Cloud Functions, firestore.rules, contract docs) that
-      # don't exist in this repo. ADFOOT_CROSS_REPO_TOKEN needs at least
-      # read access to Amidoukone/Show-Talent.
+      # don't exist in this repo. The mobile repository is public, so the
+      # read-only workflow token is sufficient.
       #
       # No `ref:` on purpose -- this takes the mobile DEFAULT branch, and that
       # is the point. The contract check now also verifies that every callable
@@ -59,7 +59,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Amidoukone/Show-Talent
-          token: ${{ secrets.ADFOOT_CROSS_REPO_TOKEN }}
+          persist-credentials: false
           path: mobile-repo
       - shell: powershell
         working-directory: admin-repo

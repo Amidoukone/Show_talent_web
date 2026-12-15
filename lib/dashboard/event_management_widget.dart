@@ -233,8 +233,8 @@ class _EventManagementWidgetState extends State<EventManagementWidget> {
       '';
 
   String _capacityLabel(Event event) => event.capaciteMax == null
-      ? '${event.participants.length}'
-      : '${event.participants.length}/${event.capaciteMax}';
+      ? '${event.participantCount}'
+      : '${event.participantCount}/${event.capaciteMax}';
 
   Widget _buildEventCard(Event event) {
     final status = Event.normalizeStatus(event.statut);
@@ -425,10 +425,17 @@ class _EventManagementWidgetState extends State<EventManagementWidget> {
       }
 
       final loadError = _eventController.lastError.value;
-      if (loadError.isNotEmpty) {
+      final unreadable = _eventController.unreadableCount.value;
+      final noReadableRows =
+          allEvents.isEmpty &&
+          unreadable > 0 &&
+          !_eventController.hasMore.value;
+      if (loadError.isNotEmpty || noReadableRows) {
         return AdminEmptyState(
           title: 'Chargement incomplet',
-          message: loadError,
+          message: loadError.isNotEmpty
+              ? loadError
+              : 'Aucun document lisible sur les $unreadable reçus.',
           icon: Icons.error_outline_rounded,
           actionLabel: 'Réessayer',
           actionIcon: Icons.refresh_rounded,
@@ -440,8 +447,8 @@ class _EventManagementWidgetState extends State<EventManagementWidget> {
         final status = Event.normalizeStatus(event.statut);
         final statusMatch =
             _selectedStatus == 'Tous' || status == _selectedStatus;
-        final searchMatch =
-            _searchQuery.isEmpty ||
+        if (!statusMatch) return false;
+        return _searchQuery.isEmpty ||
             [
               event.titre,
               event.description,
@@ -453,7 +460,6 @@ class _EventManagementWidgetState extends State<EventManagementWidget> {
             ].whereType<String>().any(
               (value) => value.toLowerCase().contains(_searchQuery),
             );
-        return statusMatch && searchMatch;
       }).toList();
 
       final page = paginateAdminList(
@@ -480,6 +486,13 @@ class _EventManagementWidgetState extends State<EventManagementWidget> {
 
       final stats = AdminStatStrip(
         stats: [
+          if (unreadable > 0)
+            AdminStat(
+              label: 'illisibles',
+              value: '$unreadable',
+              tone: AdminTheme.warning,
+              tooltip: 'Documents reçus mais impossibles à afficher',
+            ),
           AdminStat(label: 'affichés', value: '${filtered.length}'),
           AdminStat(
             label: 'ouverts',
@@ -500,7 +513,11 @@ class _EventManagementWidgetState extends State<EventManagementWidget> {
       );
 
       final Widget body;
-      if (filtered.isEmpty) {
+      if (filtered.isEmpty && _eventController.hasMore.value) {
+        body = AdminEmptyState.partialList(
+          onAction: _eventController.loadMoreEvents,
+        );
+      } else if (filtered.isEmpty) {
         body = allEvents.isEmpty
             ? AdminEmptyState(
                 title: 'Aucun événement à modérer',

@@ -60,16 +60,21 @@ class ClubLinkController extends GetxController {
   /// `updatedAt` — ce dernier bouge à chaque passage de la cascade de
   /// révocation, y compris sur des dossiers que personne n'a touchés, et les
   /// ferait remonter comme s'ils venaient d'arriver.
-  final PagedFirestoreMerge<PlayerClubLink, DocumentSnapshot<Map<String, dynamic>>>
+  final PagedFirestoreMerge<
+    PlayerClubLink,
+    DocumentSnapshot<Map<String, dynamic>>
+  >
   _paged = PagedFirestoreMerge(
     idOf: (link) => link.id,
     compare: (a, b) {
-      final left = a.exceptionRaisedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-      final right = b.exceptionRaisedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final left =
+          a.exceptionRaisedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final right =
+          b.exceptionRaisedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
       return left.compareTo(right);
     },
   );
-  bool _isLoadingMore = false;
+  int? _loadingGeneration;
 
   /// Tous les rattachements en cours de la fenêtre chargée.
   final RxList<PlayerClubLink> openLinks = <PlayerClubLink>[].obs;
@@ -128,6 +133,7 @@ class ClubLinkController extends GetxController {
 
   @override
   void onClose() {
+    _paged.reset();
     _authSubscription?.cancel();
     _linksSubscription?.cancel();
     super.onClose();
@@ -143,7 +149,7 @@ class ClubLinkController extends GetxController {
   }
 
   Future<void> _stopStream({bool clearData = false}) async {
-    await _linksSubscription?.cancel();
+    final subscription = _linksSubscription;
     _linksSubscription = null;
 
     if (clearData) {
@@ -153,6 +159,7 @@ class ClubLinkController extends GetxController {
       hasMore.value = false;
       _paged.reset();
     }
+    await subscription?.cancel();
   }
 
   void _listenOpenLinks() {
@@ -176,9 +183,17 @@ class ClubLinkController extends GetxController {
               _paged.applyFirstPage(
                 _parse(snapshot.docs),
                 snapshot.docs.isEmpty ? null : snapshot.docs.last,
+                boundary: snapshot.docs.isEmpty
+                    ? null
+                    : (
+                        snapshot.docs.last.id,
+                        snapshot.docs.last.data()['updatedAt'],
+                      ),
               ),
             );
-            hasMore.value = snapshot.docs.length >= _initialLoadLimit;
+            if (!_paged.hasExtraPage) {
+              hasMore.value = snapshot.docs.length >= _initialLoadLimit;
+            }
             lastError.value = '';
             isLoading.value = false;
           },
@@ -186,6 +201,8 @@ class ClubLinkController extends GetxController {
             debugPrint(
               'Flux Firestore des rattachements indisponible : $error',
             );
+            _paged.reset();
+            hasMore.value = false;
             openLinks.clear();
             lastError.value =
                 'Impossible de charger les rattachements. Vérifiez votre '
@@ -211,16 +228,18 @@ class ClubLinkController extends GetxController {
 
   /// Ajoute un lot après le dernier document chargé, par curseur.
   Future<void> loadMoreLinks() async {
-    if (!hasMore.value || _isLoadingMore) return;
+    final generation = _paged.generation;
+    if (!hasMore.value || _loadingGeneration == generation) return;
     final cursor = _paged.cursor;
     if (cursor == null) return;
 
-    _isLoadingMore = true;
+    _loadingGeneration = generation;
     try {
       final snapshot = await _openLinksQuery()
           .startAfterDocument(cursor)
           .limit(_loadMoreIncrement)
           .get();
+      if (generation != _paged.generation) return;
 
       openLinks.assignAll(
         _paged.appendPage(
@@ -229,7 +248,9 @@ class ClubLinkController extends GetxController {
         ),
       );
       hasMore.value = snapshot.docs.length >= _loadMoreIncrement;
+      lastError.value = '';
     } catch (error) {
+      if (generation != _paged.generation) return;
       debugPrint(
         'Chargement supplementaire des rattachements impossible : $error',
       );
@@ -237,7 +258,7 @@ class ClubLinkController extends GetxController {
           'Impossible de charger plus de rattachements. Vérifiez votre '
           'connexion puis réessayez.';
     } finally {
-      _isLoadingMore = false;
+      if (_loadingGeneration == generation) _loadingGeneration = null;
     }
   }
 

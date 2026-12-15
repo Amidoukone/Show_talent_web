@@ -269,7 +269,7 @@ void main() {
     /// La valeur d'un champ de la fiche, par son intitulé — pas par son
     /// texte affiché : plusieurs champs de la fiche rendent « Oui »/« Non »,
     /// donc `find.text` seul ne désigne pas celui qui nous intéresse.
-    String _fieldValue(WidgetTester tester, String label) {
+    String fieldValue(WidgetTester tester, String label) {
       return tester
           .widget<AdminDetailField>(
             find.byWidgetPredicate(
@@ -296,9 +296,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(_fieldValue(tester, 'Plafond joueurs gérés'), 'Aucun');
+        expect(fieldValue(tester, 'Plafond joueurs gérés'), 'Aucun');
         expect(
-          _fieldValue(tester, 'Peut déclarer des joueurs gérés aujourd’hui'),
+          fieldValue(tester, 'Peut déclarer des joueurs gérés aujourd’hui'),
           'Non',
         );
       },
@@ -319,11 +319,11 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          _fieldValue(tester, 'Plafond joueurs gérés'),
+          fieldValue(tester, 'Plafond joueurs gérés'),
           '12 sans compte',
         );
         expect(
-          _fieldValue(tester, 'Peut déclarer des joueurs gérés aujourd’hui'),
+          fieldValue(tester, 'Peut déclarer des joueurs gérés aujourd’hui'),
           'Oui',
         );
       },

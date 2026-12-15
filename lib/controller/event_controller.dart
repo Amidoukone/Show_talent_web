@@ -9,6 +9,7 @@ import '../config/app_environment.dart';
 import '../models/admin_action_response.dart';
 import '../models/event.dart';
 import '../services/admin_content_service.dart';
+import 'paged_firestore_merge.dart';
 
 class EventController extends GetxController {
   EventController({
@@ -44,12 +45,13 @@ class EventController extends GetxController {
   static const int _initialLoadLimit = 500;
   static const int _loadMoreIncrement = 500;
 
-  // Voir OffreController._recomputeOffres/_firstPage/_extraPages pour le
-  // détail : page 1 temps réel, pages suivantes par curseur et statiques.
-  List<Event> _firstPage = <Event>[];
-  List<Event> _extraPages = <Event>[];
-  DocumentSnapshot<Map<String, dynamic>>? _lastDocument;
-  bool _isLoadingMore = false;
+  final PagedFirestoreMerge<Event, DocumentSnapshot<Map<String, dynamic>>>
+  _paged = PagedFirestoreMerge(
+    idOf: (event) => event.id,
+    compare: (a, b) => b.createdAt.compareTo(a.createdAt),
+  );
+  int? _loadingGeneration;
+  final RxInt unreadableCount = 0.obs;
 
   final RxList<Event> events = <Event>[].obs;
   final RxBool isLoading = true.obs;
@@ -58,19 +60,6 @@ class EventController extends GetxController {
 
   StreamSubscription<User?>? _authSubscription;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _eventsSubscription;
-
-  void _recomputeEvents() {
-    final byId = <String, Event>{};
-    for (final event in _extraPages) {
-      byId[event.id] = event;
-    }
-    for (final event in _firstPage) {
-      byId[event.id] = event;
-    }
-    final merged = byId.values.toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    events.assignAll(merged);
-  }
 
   @override
   void onInit() {
@@ -85,28 +74,34 @@ class EventController extends GetxController {
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen(
       _handleAuthStateChanged,
     );
-    _handleAuthStateChanged(FirebaseAuth.instance.currentUser);
   }
 
   @override
   void onClose() {
+    _paged.reset();
     _authSubscription?.cancel();
     _eventsSubscription?.cancel();
     super.onClose();
   }
 
   void _listenEvents() {
-    if (FirebaseAuth.instance.currentUser == null) {
-      events.clear();
-      lastError.value = '';
-      isLoading.value = false;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      _stopEventsStream(clearData: true);
       return;
     }
 
     isLoading.value = true;
+    _paged.reset();
+    final session = _paged.session;
+    bool current() =>
+        session == _paged.session &&
+        FirebaseAuth.instance.currentUser?.uid == uid;
     _eventsSubscription?.cancel();
-    _extraPages = <Event>[];
-    _lastDocument = null;
+    events.clear();
+    unreadableCount.value = 0;
+    lastError.value = '';
+    hasMore.value = false;
 
     _eventsSubscription = _firestore!
         .collection('events')
@@ -115,27 +110,33 @@ class EventController extends GetxController {
         .snapshots()
         .listen(
           (snapshot) {
-            final parsed = <Event>[];
-
-            for (final doc in snapshot.docs) {
-              try {
-                parsed.add(Event.fromDoc(doc));
-              } catch (error) {
-                debugPrint('Événement ignoré (parsing) : ${doc.id} -> $error');
-              }
+            if (!current()) return;
+            final docs = snapshot.docs;
+            final last = docs.lastOrNull;
+            final parsed = parsePageItems(docs, Event.fromDoc);
+            events.assignAll(
+              _paged.applyFirstPage(
+                parsed,
+                last,
+                rawCount: docs.length,
+                boundary: last == null
+                    ? null
+                    : (last.id, last.data()['createdAt']),
+              ),
+            );
+            unreadableCount.value = _paged.unreadableCount;
+            if (!_paged.hasExtraPage) {
+              hasMore.value = docs.length >= _initialLoadLimit;
             }
-
-            _firstPage = parsed;
-            if (snapshot.docs.isNotEmpty) {
-              _lastDocument = snapshot.docs.last;
-            }
-            _recomputeEvents();
-            hasMore.value = snapshot.docs.length >= _initialLoadLimit;
             lastError.value = '';
             isLoading.value = false;
           },
           onError: (Object error) {
+            if (!current()) return;
             debugPrint('Flux Firestore events indisponible : $error');
+            _paged.reset(endSession: false);
+            unreadableCount.value = 0;
+            hasMore.value = false;
             events.clear();
             lastError.value =
                 'Impossible de charger les événements. Vérifiez votre connexion puis réessayez.';
@@ -146,11 +147,12 @@ class EventController extends GetxController {
 
   /// Voir OffreController.loadMoreOffres.
   Future<void> loadMoreEvents() async {
-    if (!hasMore.value || _isLoadingMore) return;
-    final cursor = _lastDocument;
+    final generation = _paged.generation;
+    if (!hasMore.value || _loadingGeneration == generation) return;
+    final cursor = _paged.cursor;
     if (cursor == null) return;
 
-    _isLoadingMore = true;
+    _loadingGeneration = generation;
     try {
       final snapshot = await _firestore!
           .collection('events')
@@ -159,29 +161,24 @@ class EventController extends GetxController {
           .limit(_loadMoreIncrement)
           .get();
 
-      final parsed = <Event>[];
-      for (final doc in snapshot.docs) {
-        try {
-          parsed.add(Event.fromDoc(doc));
-        } catch (error) {
-          debugPrint('Événement ignoré (parsing) : ${doc.id} -> $error');
-        }
-      }
-
-      _extraPages = <Event>[..._extraPages, ...parsed];
-      if (snapshot.docs.isNotEmpty) {
-        _lastDocument = snapshot.docs.last;
-      }
-      hasMore.value = snapshot.docs.length >= _loadMoreIncrement;
-      _recomputeEvents();
+      if (generation != _paged.generation) return;
+      final docs = snapshot.docs;
+      final parsed = parsePageItems(docs, Event.fromDoc);
+      events.assignAll(
+        _paged.appendPage(parsed, docs.lastOrNull, rawCount: docs.length),
+      );
+      unreadableCount.value = _paged.unreadableCount;
+      hasMore.value = docs.length >= _loadMoreIncrement;
+      lastError.value = '';
     } catch (error) {
+      if (generation != _paged.generation) return;
       debugPrint(
         'Chargement supplémentaire des événements impossible : $error',
       );
       lastError.value =
           'Impossible de charger plus d’événements. Vérifiez votre connexion puis réessayez.';
     } finally {
-      _isLoadingMore = false;
+      if (_loadingGeneration == generation) _loadingGeneration = null;
     }
   }
 
@@ -195,21 +192,22 @@ class EventController extends GetxController {
   }
 
   Future<void> _stopEventsStream({bool clearData = false}) async {
-    await _eventsSubscription?.cancel();
+    final subscription = _eventsSubscription;
     _eventsSubscription = null;
 
     if (clearData) {
+      unreadableCount.value = 0;
       events.clear();
       lastError.value = '';
       isLoading.value = false;
       hasMore.value = false;
-      _firstPage = <Event>[];
-      _extraPages = <Event>[];
-      _lastDocument = null;
+      _paged.reset();
     }
+    await subscription?.cancel();
   }
 
   void refreshEvents() {
+    if (_visualQaMode) return;
     if (FirebaseAuth.instance.currentUser == null) {
       _stopEventsStream(clearData: true);
       return;
@@ -230,12 +228,13 @@ class EventController extends GetxController {
       );
     }
 
+    final session = _paged.session;
     final response = await _adminContentService.setEventStatus(
       eventId: eventId,
       status: normalized,
     );
 
-    if (response.success) {
+    if (response.success && session == _paged.session) {
       final index = events.indexWhere((event) => event.id == eventId);
       if (index != -1) {
         events[index].statut = normalized;
@@ -247,9 +246,10 @@ class EventController extends GetxController {
   }
 
   Future<AdminActionResponse> deleteEvent(String eventId) async {
+    final session = _paged.session;
     final response = await _adminContentService.deleteEvent(eventId: eventId);
-    if (response.success) {
-      events.removeWhere((event) => event.id == eventId);
+    if (response.success && session == _paged.session) {
+      events.assignAll(_paged.removeWhere((id) => id == eventId));
     }
     return response;
   }

@@ -36,6 +36,7 @@ class _SeededClubLinkController extends ClubLinkController {
   _SeededClubLinkController({
     List<PlayerClubLink> seeded = const <PlayerClubLink>[],
     bool more = false,
+    this.nextPage = const [],
   }) : super(
          firestore: _MockFirestore(),
          adminContentService: AdminContentService.visualQa(),
@@ -51,6 +52,14 @@ class _SeededClubLinkController extends ClubLinkController {
 
   @override
   Future<void> refreshLinks() async {}
+
+  final List<PlayerClubLink> nextPage;
+
+  @override
+  Future<void> loadMoreLinks() async {
+    openLinks.addAll(nextPage);
+    hasMore.value = false;
+  }
 }
 
 /// Un rattachement, construit par la porte de production.
@@ -104,8 +113,13 @@ Future<void> _pumpExceptions(
   WidgetTester tester, {
   required List<PlayerClubLink> links,
   bool more = false,
+  List<PlayerClubLink> nextPage = const [],
 }) async {
-  final controller = _SeededClubLinkController(seeded: links, more: more);
+  final controller = _SeededClubLinkController(
+    seeded: links,
+    more: more,
+    nextPage: nextPage,
+  );
   addTearDown(controller.onClose);
 
   await pumpAdminTestApp(
@@ -390,6 +404,21 @@ void main() {
   });
 
   group('ecran des exceptions', () {
+    testWidgets('un doublon réparti sur deux pages reste accessible', (tester) async {
+      await _pumpExceptions(
+        tester,
+        links: [_link(id: 'l1', playerUid: 'player-1', clubUid: 'club-1')],
+        more: true,
+        nextPage: [_link(id: 'l2', playerUid: 'player-1', clubUid: 'club-2')],
+      );
+      expect(find.text('Aucune exception à trancher'), findsNothing);
+      final more = find.text('Charger la suite');
+      await tester.ensureVisible(more);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(find.text('Doublon'), findsNWidgets(2));
+    });
+
     testWidgets('une contestation est listee avec son motif', (tester) async {
       await _pumpExceptions(
         tester,

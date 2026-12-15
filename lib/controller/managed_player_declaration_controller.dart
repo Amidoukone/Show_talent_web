@@ -46,6 +46,7 @@ class ManagedPlayerDeclarationController extends GetxController {
   final RxBool isLoading = true.obs;
   final RxString lastError = ''.obs;
   final RxBool hasMore = false.obs;
+  final unreadableDeclarations = 0.obs;
 
   StreamSubscription<User?>? _authSubscription;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
@@ -99,7 +100,6 @@ class ManagedPlayerDeclarationController extends GetxController {
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen(
       _handleAuthStateChanged,
     );
-    _handleAuthStateChanged(FirebaseAuth.instance.currentUser);
   }
 
   @override
@@ -127,6 +127,7 @@ class ManagedPlayerDeclarationController extends GetxController {
       lastError.value = '';
       isLoading.value = false;
       hasMore.value = false;
+      unreadableDeclarations.value = 0;
       _loadLimit = _initialLoadLimit;
     }
     await subscription?.cancel();
@@ -153,17 +154,20 @@ class ManagedPlayerDeclarationController extends GetxController {
         .snapshots()
         .listen(
           (snapshot) {
-            final docs = snapshot.docs.take(limit).toList();
-            _setPendingDeclarations(_parse(docs));
-            hasMore.value = snapshot.docs.length > limit;
+            final docs = snapshot.docs;
+            final visible = docs.take(limit);
+            final parsed = _parse(visible);
+            unreadableDeclarations.value = visible.length - parsed.length;
+            _setPendingDeclarations(parsed);
+            hasMore.value = docs.length > limit;
             lastError.value = '';
             isLoading.value = false;
           },
           onError: (Object error) {
-            debugPrint(
-              'Flux Firestore des déclarations indisponible : $error',
-            );
+            debugPrint('Flux Firestore des déclarations indisponible : $error');
             pendingDeclarations.clear();
+            unreadableDeclarations.value = 0;
+            hasMore.value = false;
             lastError.value =
                 'Impossible de charger les déclarations. Vérifiez votre '
                 'connexion puis réessayez.';

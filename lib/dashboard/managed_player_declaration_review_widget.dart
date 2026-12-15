@@ -418,9 +418,7 @@ class _ManagedPlayerDeclarationReviewWidgetState
       _accountNamesByUid = null;
 
       if (_controller.isLoading.value) {
-        return const AdminLoadingState(
-          message: 'Chargement des déclarations…',
-        );
+        return const AdminLoadingState(message: 'Chargement des déclarations…');
       }
 
       final loadError = _controller.lastError.value;
@@ -464,9 +462,19 @@ class _ManagedPlayerDeclarationReviewWidgetState
           .where((declaration) => _isStale(declaration))
           .length;
 
+      final unreadable = _controller.unreadableDeclarations.value;
       final stats = AdminStatStrip(
         stats: [
-          AdminStat(label: 'en attente', value: '${allDeclarations.length}'),
+          AdminStat(
+            label: 'en attente',
+            value: '${allDeclarations.length + unreadable}',
+          ),
+          if (unreadable > 0)
+            AdminStat(
+              label: 'dossiers illisibles',
+              value: '$unreadable',
+              tone: AdminTheme.warning,
+            ),
           AdminStat(
             label: 'depuis plus de 7 jours',
             value: '$staleCount',
@@ -476,7 +484,24 @@ class _ManagedPlayerDeclarationReviewWidgetState
       );
 
       final Widget body;
-      if (filtered.isEmpty) {
+      if (filtered.isEmpty && _controller.hasMore.value) {
+        body = AdminEmptyState(
+          title: 'Aucun résultat parmi les déclarations chargées',
+          message: 'D’autres déclarations restent à charger.',
+          icon: Icons.search,
+          actionLabel: 'Charger les déclarations suivantes',
+          onAction: _controller.loadMoreDeclarations,
+        );
+      } else if (allDeclarations.isEmpty && unreadable > 0) {
+        body = AdminEmptyState(
+          title: 'Déclarations en attente illisibles',
+          message:
+              'Les données de ces déclarations ne permettent pas leur examen.',
+          icon: Icons.error_outline,
+          actionLabel: 'Recharger',
+          onAction: _controller.refreshDeclarations,
+        );
+      } else if (filtered.isEmpty) {
         body = allDeclarations.isEmpty
             ? AdminEmptyState(
                 title: 'Aucune déclaration à examiner',

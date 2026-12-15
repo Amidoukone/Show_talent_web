@@ -9,6 +9,7 @@ import '../config/app_environment.dart';
 import '../models/admin_action_response.dart';
 import '../models/contact_intake.dart';
 import '../services/admin_content_service.dart';
+import 'paged_firestore_merge.dart';
 
 class ContactIntakeController extends GetxController {
   ContactIntakeController({
@@ -37,38 +38,37 @@ class ContactIntakeController extends GetxController {
   static const int _initialLoadLimit = 500;
   static const int _loadMoreIncrement = 500;
 
-  // Voir OffreController._recomputeOffres/_firstPage/_extraPages pour le
-  // détail : page 1 temps réel, pages suivantes par curseur et statiques.
-  List<ContactIntake> _firstPage = <ContactIntake>[];
-  List<ContactIntake> _extraPages = <ContactIntake>[];
-  DocumentSnapshot<Map<String, dynamic>>? _lastDocument;
-  bool _isLoadingMore = false;
+  final _paged =
+      PagedFirestoreMerge<
+        ContactIntake,
+        DocumentSnapshot<Map<String, dynamic>>
+      >(
+        idOf: (intake) => intake.id,
+        compare: (a, b) {
+          final order = (b.createdAt?.millisecondsSinceEpoch ?? 0).compareTo(
+            a.createdAt?.millisecondsSinceEpoch ?? 0,
+          );
+          return order == 0 ? b.id.compareTo(a.id) : order;
+        },
+      );
+  int _session = 0;
+  int? _loadingGeneration;
+  String? _uid;
+  bool _active(int session) =>
+      session == _session &&
+      _uid != null &&
+      FirebaseAuth.instance.currentUser?.uid == _uid;
 
   final RxList<ContactIntake> contactIntakes = <ContactIntake>[].obs;
   final RxBool isLoading = true.obs;
   final RxString lastError = ''.obs;
+  final RxInt unreadableCount = 0.obs;
+  int _unreadableExtra = 0;
   final RxBool hasMore = false.obs;
 
   StreamSubscription<User?>? _authSubscription;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
   _contactIntakesSubscription;
-
-  void _recomputeContactIntakes() {
-    final byId = <String, ContactIntake>{};
-    for (final intake in _extraPages) {
-      byId[intake.id] = intake;
-    }
-    for (final intake in _firstPage) {
-      byId[intake.id] = intake;
-    }
-    final merged = byId.values.toList()
-      ..sort((a, b) {
-        final left = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final right = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return right.compareTo(left);
-      });
-    contactIntakes.assignAll(merged);
-  }
 
   @override
   void onInit() {
@@ -88,23 +88,27 @@ class ContactIntakeController extends GetxController {
 
   @override
   void onClose() {
+    _session++;
     _authSubscription?.cancel();
     _contactIntakesSubscription?.cancel();
     super.onClose();
   }
 
   void _listenContactIntakes() {
-    if (FirebaseAuth.instance.currentUser == null) {
-      contactIntakes.clear();
-      lastError.value = '';
-      isLoading.value = false;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      unawaited(_stopContactIntakesStream(clearData: true));
       return;
     }
-
+    if (_uid != uid) contactIntakes.clear();
+    _uid = uid;
+    final session = ++_session;
     isLoading.value = true;
     _contactIntakesSubscription?.cancel();
-    _extraPages = <ContactIntake>[];
-    _lastDocument = null;
+    _paged.reset();
+    _unreadableExtra = 0;
+    unreadableCount.value = 0;
+    hasMore.value = false;
 
     _contactIntakesSubscription = _firestore!
         .collection('contact_intakes')
@@ -113,6 +117,7 @@ class ContactIntakeController extends GetxController {
         .snapshots()
         .listen(
           (snapshot) {
+            if (!_active(session)) return;
             final parsed = <ContactIntake>[];
 
             for (final doc in snapshot.docs) {
@@ -125,16 +130,31 @@ class ContactIntakeController extends GetxController {
               }
             }
 
-            _firstPage = parsed;
-            if (snapshot.docs.isNotEmpty) {
-              _lastDocument = snapshot.docs.last;
+            final last = snapshot.docs.lastOrNull;
+            contactIntakes.assignAll(
+              _paged.applyFirstPage(
+                parsed,
+                last,
+                boundary: last == null
+                    ? null
+                    : (last.id, last.data()['createdAt']),
+              ),
+            );
+            if (!_paged.hasExtraPage) {
+              _unreadableExtra = 0;
+              hasMore.value = snapshot.docs.length >= _initialLoadLimit;
             }
-            _recomputeContactIntakes();
-            hasMore.value = snapshot.docs.length >= _initialLoadLimit;
+            unreadableCount.value =
+                _unreadableExtra + snapshot.docs.length - parsed.length;
             lastError.value = '';
             isLoading.value = false;
           },
           onError: (Object error) {
+            if (!_active(session)) return;
+            _paged.reset();
+            _unreadableExtra = 0;
+            unreadableCount.value = 0;
+            hasMore.value = false;
             debugPrint('Flux Firestore contact_intakes indisponible : $error');
             contactIntakes.clear();
             lastError.value =
@@ -146,11 +166,17 @@ class ContactIntakeController extends GetxController {
 
   /// Voir OffreController.loadMoreOffres.
   Future<void> loadMoreContactIntakes() async {
-    if (!hasMore.value || _isLoadingMore) return;
-    final cursor = _lastDocument;
+    final generation = _paged.generation;
+    final session = _session;
+    if (!hasMore.value ||
+        _loadingGeneration == generation ||
+        !_active(session)) {
+      return;
+    }
+    final cursor = _paged.cursor;
     if (cursor == null) return;
 
-    _isLoadingMore = true;
+    _loadingGeneration = generation;
     try {
       final snapshot = await _firestore!
           .collection('contact_intakes')
@@ -158,6 +184,7 @@ class ContactIntakeController extends GetxController {
           .startAfterDocument(cursor)
           .limit(_loadMoreIncrement)
           .get();
+      if (!_active(session) || generation != _paged.generation) return;
 
       final parsed = <ContactIntake>[];
       for (final doc in snapshot.docs) {
@@ -170,20 +197,23 @@ class ContactIntakeController extends GetxController {
         }
       }
 
-      _extraPages = <ContactIntake>[..._extraPages, ...parsed];
-      if (snapshot.docs.isNotEmpty) {
-        _lastDocument = snapshot.docs.last;
-      }
+      contactIntakes.assignAll(
+        _paged.appendPage(parsed, snapshot.docs.lastOrNull),
+      );
+      final unreadable = snapshot.docs.length - parsed.length;
+      _unreadableExtra += unreadable;
+      unreadableCount.value += unreadable;
       hasMore.value = snapshot.docs.length >= _loadMoreIncrement;
-      _recomputeContactIntakes();
+      lastError.value = '';
     } catch (error) {
+      if (!_active(session) || generation != _paged.generation) return;
       debugPrint(
         'Chargement supplémentaire des mises en relation impossible : $error',
       );
       lastError.value =
           'Impossible de charger plus de mises en relation. Vérifiez votre connexion puis réessayez.';
     } finally {
-      _isLoadingMore = false;
+      if (_loadingGeneration == generation) _loadingGeneration = null;
     }
   }
 
@@ -197,7 +227,12 @@ class ContactIntakeController extends GetxController {
   }
 
   Future<void> _stopContactIntakesStream({bool clearData = false}) async {
-    await _contactIntakesSubscription?.cancel();
+    _session++;
+    _uid = null;
+    _paged.reset();
+    _unreadableExtra = 0;
+    unreadableCount.value = 0;
+    final previous = _contactIntakesSubscription;
     _contactIntakesSubscription = null;
 
     if (clearData) {
@@ -205,10 +240,8 @@ class ContactIntakeController extends GetxController {
       lastError.value = '';
       isLoading.value = false;
       hasMore.value = false;
-      _firstPage = <ContactIntake>[];
-      _extraPages = <ContactIntake>[];
-      _lastDocument = null;
     }
+    await previous?.cancel();
   }
 
   Future<void> refreshContactIntakes() async {
@@ -233,13 +266,14 @@ class ContactIntakeController extends GetxController {
       );
     }
 
+    final session = _session;
     final response = await _adminContentService.setContactIntakeFollowUp(
       contactIntakeId: contactIntakeId,
       status: normalized,
       note: note,
     );
 
-    if (response.success) {
+    if (response.success && _active(session)) {
       final index = contactIntakes.indexWhere(
         (intake) => intake.id == contactIntakeId,
       );
@@ -283,8 +317,7 @@ class ContactIntakeController extends GetxController {
           'createdAt': current.createdAt,
           'updatedAt': DateTime.now(),
         }, fallbackId: current.id);
-        contactIntakes[index] = updated;
-        contactIntakes.refresh();
+        contactIntakes.assignAll(_paged.replace(updated));
       }
     }
 
@@ -294,14 +327,14 @@ class ContactIntakeController extends GetxController {
   Future<AdminActionResponse> deleteContactIntake({
     required ContactIntake intake,
   }) async {
+    final session = _session;
     final response = await _adminContentService.deleteContactIntake(
       contactIntakeId: intake.id,
       conversationId: intake.conversationId,
     );
 
-    if (response.success) {
-      contactIntakes.removeWhere((current) => current.id == intake.id);
-      contactIntakes.refresh();
+    if (response.success && _active(session)) {
+      contactIntakes.assignAll(_paged.removeWhere((id) => id == intake.id));
     }
 
     return response;
@@ -310,12 +343,13 @@ class ContactIntakeController extends GetxController {
   Future<AdminActionResponse> deleteContactIntakeConversation({
     required ContactIntake intake,
   }) async {
+    final session = _session;
     final response = await _adminContentService.deleteContactIntakeConversation(
       contactIntakeId: intake.id,
       conversationId: intake.conversationId,
     );
 
-    if (response.success) {
+    if (response.success && _active(session)) {
       final index = contactIntakes.indexWhere(
         (current) => current.id == intake.id,
       );
@@ -354,8 +388,7 @@ class ContactIntakeController extends GetxController {
           'createdAt': current.createdAt,
           'updatedAt': DateTime.now(),
         }, fallbackId: current.id);
-        contactIntakes[index] = updated;
-        contactIntakes.refresh();
+        contactIntakes.assignAll(_paged.replace(updated));
       }
     }
 

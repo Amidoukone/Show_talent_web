@@ -67,7 +67,8 @@ class OffreController extends GetxController {
     idOf: (offre) => offre.id,
     compare: (a, b) => b.dateCreation.compareTo(a.dateCreation),
   );
-  bool _isLoadingMore = false;
+  int? _loadingGeneration;
+  final RxInt unreadableCount = 0.obs;
 
   final RxList<Offre> offres = <Offre>[].obs;
   final RxBool isLoading = true.obs;
@@ -90,27 +91,34 @@ class OffreController extends GetxController {
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen(
       _handleAuthStateChanged,
     );
-    _handleAuthStateChanged(FirebaseAuth.instance.currentUser);
   }
 
   @override
   void onClose() {
+    _paged.reset();
     _authSubscription?.cancel();
     _offresSubscription?.cancel();
     super.onClose();
   }
 
   void _listenOffres() {
-    if (FirebaseAuth.instance.currentUser == null) {
-      offres.clear();
-      lastError.value = '';
-      isLoading.value = false;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      _stopOffresStream(clearData: true);
       return;
     }
 
     isLoading.value = true;
-    _offresSubscription?.cancel();
     _paged.reset();
+    final session = _paged.session;
+    bool current() =>
+        session == _paged.session &&
+        FirebaseAuth.instance.currentUser?.uid == uid;
+    _offresSubscription?.cancel();
+    offres.clear();
+    unreadableCount.value = 0;
+    lastError.value = '';
+    hasMore.value = false;
 
     _offresSubscription = _firestore!
         .collection('offres')
@@ -119,28 +127,33 @@ class OffreController extends GetxController {
         .snapshots()
         .listen(
           (snapshot) {
-            final parsed = <Offre>[];
-
-            for (final doc in snapshot.docs) {
-              try {
-                parsed.add(Offre.fromDoc(doc));
-              } catch (error) {
-                debugPrint('Offre ignorée (parsing) : ${doc.id} -> $error');
-              }
-            }
-
+            if (!current()) return;
+            final docs = snapshot.docs;
+            final last = docs.lastOrNull;
+            final parsed = parsePageItems(docs, Offre.fromDoc);
             offres.assignAll(
               _paged.applyFirstPage(
                 parsed,
-                snapshot.docs.isEmpty ? null : snapshot.docs.last,
+                last,
+                rawCount: docs.length,
+                boundary: last == null
+                    ? null
+                    : (last.id, last.data()['dateCreation']),
               ),
             );
-            hasMore.value = snapshot.docs.length >= _initialLoadLimit;
+            unreadableCount.value = _paged.unreadableCount;
+            if (!_paged.hasExtraPage) {
+              hasMore.value = snapshot.docs.length >= _initialLoadLimit;
+            }
             lastError.value = '';
             isLoading.value = false;
           },
           onError: (Object error) {
+            if (!current()) return;
             debugPrint('Flux Firestore offres indisponible : $error');
+            _paged.reset(endSession: false);
+            unreadableCount.value = 0;
+            hasMore.value = false;
             offres.clear();
             lastError.value =
                 'Impossible de charger les offres. Vérifiez votre connexion puis réessayez.';
@@ -152,11 +165,12 @@ class OffreController extends GetxController {
   /// Ajoute un lot de [_loadMoreIncrement] offres après le dernier document
   /// déjà chargé, par curseur plutôt qu'en relisant tout depuis le début.
   Future<void> loadMoreOffres() async {
-    if (!hasMore.value || _isLoadingMore) return;
+    final generation = _paged.generation;
+    if (!hasMore.value || _loadingGeneration == generation) return;
     final cursor = _paged.cursor;
     if (cursor == null) return;
 
-    _isLoadingMore = true;
+    _loadingGeneration = generation;
     try {
       final snapshot = await _firestore!
           .collection('offres')
@@ -164,29 +178,22 @@ class OffreController extends GetxController {
           .startAfterDocument(cursor)
           .limit(_loadMoreIncrement)
           .get();
-
-      final parsed = <Offre>[];
-      for (final doc in snapshot.docs) {
-        try {
-          parsed.add(Offre.fromDoc(doc));
-        } catch (error) {
-          debugPrint('Offre ignorée (parsing) : ${doc.id} -> $error');
-        }
-      }
-
+      if (generation != _paged.generation) return;
+      final docs = snapshot.docs;
+      final parsed = parsePageItems(docs, Offre.fromDoc);
       offres.assignAll(
-        _paged.appendPage(
-          parsed,
-          snapshot.docs.isEmpty ? null : snapshot.docs.last,
-        ),
+        _paged.appendPage(parsed, docs.lastOrNull, rawCount: docs.length),
       );
-      hasMore.value = snapshot.docs.length >= _loadMoreIncrement;
+      unreadableCount.value = _paged.unreadableCount;
+      hasMore.value = docs.length >= _loadMoreIncrement;
+      lastError.value = '';
     } catch (error) {
+      if (generation != _paged.generation) return;
       debugPrint('Chargement supplémentaire des offres impossible : $error');
       lastError.value =
           'Impossible de charger plus d’offres. Vérifiez votre connexion puis réessayez.';
     } finally {
-      _isLoadingMore = false;
+      if (_loadingGeneration == generation) _loadingGeneration = null;
     }
   }
 
@@ -200,16 +207,18 @@ class OffreController extends GetxController {
   }
 
   Future<void> _stopOffresStream({bool clearData = false}) async {
-    await _offresSubscription?.cancel();
+    final subscription = _offresSubscription;
     _offresSubscription = null;
 
     if (clearData) {
+      unreadableCount.value = 0;
       offres.clear();
       lastError.value = '';
       isLoading.value = false;
       hasMore.value = false;
       _paged.reset();
     }
+    await subscription?.cancel();
   }
 
   Future<void> getAllOffres() async {
@@ -233,12 +242,13 @@ class OffreController extends GetxController {
       );
     }
 
+    final session = _paged.session;
     final response = await _adminContentService.setOfferStatus(
       offerId: offerId,
       status: normalized,
     );
 
-    if (response.success) {
+    if (response.success && session == _paged.session) {
       final index = offres.indexWhere((offre) => offre.id == offerId);
       if (index != -1) {
         offres[index].statut = normalized;
@@ -250,9 +260,10 @@ class OffreController extends GetxController {
   }
 
   Future<AdminActionResponse> deleteOffer(String offerId) async {
+    final session = _paged.session;
     final response = await _adminContentService.deleteOffer(offerId: offerId);
-    if (response.success) {
-      offres.removeWhere((offre) => offre.id == offerId);
+    if (response.success && session == _paged.session) {
+      offres.assignAll(_paged.removeWhere((id) => id == offerId));
     }
     return response;
   }

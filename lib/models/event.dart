@@ -22,7 +22,12 @@ class Event {
   DateTime? archivedAt;
   DateTime? lastUpdated;
 
+  // Le total privé inclut aussi les autres joueurs, absents de la liste locale.
+  int? privateParticipantCount;
+  int get participantCount => privateParticipantCount ?? participants.length;
+
   Event({
+    this.privateParticipantCount,
     required this.id,
     required this.titre,
     required this.description,
@@ -98,7 +103,7 @@ class Event {
     return null;
   }
 
-  int get nbParticipants => participants.length;
+  int get nbParticipants => participantCount;
 
   bool get isExpired => dateFin.isBefore(DateTime.now());
 
@@ -131,11 +136,9 @@ class Event {
   }
 
   factory Event.fromMap(Map<String, dynamic> map, {String? fallbackId}) {
-    final rawParticipants = _readFirst(map, [
-      'participants',
-      'inscrits',
-      'candidats',
-    ]);
+    final rawParticipants = map['privateParticipation'] == true
+        ? null
+        : _readFirst(map, ['participants', 'inscrits', 'candidats']);
     final participantsMaps = rawParticipants is List
         ? rawParticipants
               .whereType<Map>()
@@ -189,6 +192,8 @@ class Event {
     final resolvedId = rawId.isNotEmpty ? rawId : (fallbackId ?? '');
 
     return Event(
+      privateParticipantCount: map['privateParticipation'] == true
+          ? (map['participantCount'] as num?)?.toInt() ?? 0 : null,
       id: resolvedId,
       titre: _readFirst(map, ['titre', 'title', 'nom'])?.toString() ?? '',
       description:

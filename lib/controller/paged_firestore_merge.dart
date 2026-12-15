@@ -1,11 +1,9 @@
 /// Fusionne une première page temps réel et des pages supplémentaires
 /// chargées par curseur, en dédoublonnant par identifiant.
 ///
-/// Partagé par [OffreController] et [ClubLinkController] (voir leurs
-/// commentaires d'origine) : les deux seuls contrôleurs du portail à suivre
-/// EXACTEMENT ce schéma — une première page qui reste un flux temps réel, des
-/// pages supplémentaires statiques ajoutées par `startAfterDocument`, et les
-/// deux fenêtres fusionnées par identifiant (la plus fraîche l'emporte).
+/// Les offres, événements et rattachements suivent la première page en
+/// temps réel. Les pages suivantes sont chargées par `startAfterDocument`.
+/// En cas de doublon, la version du flux temps réel est affichée.
 /// `ContractProofController` ne le suit volontairement pas : l'absence d'un
 /// index composite côté mobile l'oblige à un flux unique à limite
 /// croissante, un compromis différent, pas un oubli à corriger ici.
@@ -35,12 +33,28 @@ class PagedFirestoreMerge<T, C> {
   List<T> _firstPage = <T>[];
   List<T> _extraPages = <T>[];
   C? _lastCursor;
+  Object? _firstPageEnd;
+  bool hasExtraPage = false;
+  int generation = 0;
+
+  // Une nouvelle frontière invalide la pagination, sans interrompre l'écoute.
+  int _session = 0;
+  int get session => _session;
+  int _firstUnreadable = 0;
+  int _extraUnreadable = 0;
+  int get unreadableCount => _firstUnreadable + _extraUnreadable;
 
   /// Le curseur du dernier document chargé, toutes pages confondues.
   C? get cursor => _lastCursor;
 
   /// Repart de zéro : nouvelle session, flux relancé.
-  void reset() {
+  void reset({bool endSession = true}) {
+    if (endSession) _session++;
+    _firstUnreadable = 0;
+    _extraUnreadable = 0;
+    generation++;
+    hasExtraPage = false;
+    _firstPageEnd = null;
     _firstPage = <T>[];
     _extraPages = <T>[];
     _lastCursor = null;
@@ -50,19 +64,35 @@ class PagedFirestoreMerge<T, C> {
   /// rend la liste fusionnée, triée.
   ///
   /// [lastCursor] est `null` quand la page reçue est vide : il n'y a alors
-  /// rien de plus récent à retenir, et le curseur précédent reste valide.
-  List<T> applyFirstPage(List<T> items, C? lastCursor) {
-    _firstPage = items;
-    if (lastCursor != null) {
-      _lastCursor = lastCursor;
+  /// aucun curseur à conserver. [boundary] identifie la fin de la page
+  /// brute, même si le dernier document a été écarté lors de la lecture.
+  List<T> applyFirstPage(
+    List<T> items,
+    C? lastCursor, {
+    Object? boundary,
+    int? rawCount,
+  }) {
+    _firstUnreadable = (rawCount ?? items.length) - items.length;
+    final end = boundary ?? (items.isEmpty ? null : idOf(items.last));
+    if (end != _firstPageEnd) {
+      // The live window moved. Re-read the suffix from its new boundary.
+      generation++;
+      hasExtraPage = false;
+      _extraPages = <T>[];
+      _extraUnreadable = 0;
+      _firstPageEnd = end;
     }
+    _firstPage = items;
+    if (!hasExtraPage) _lastCursor = lastCursor;
     return _merge();
   }
 
   /// Ajoute un lot chargé par curseur (« charger plus ») et rend la liste
   /// fusionnée, triée.
-  List<T> appendPage(List<T> items, C? lastCursor) {
-    _extraPages = <T>[..._extraPages, ...items];
+  List<T> appendPage(List<T> items, C? lastCursor, {int? rawCount}) {
+    _extraUnreadable += (rawCount ?? items.length) - items.length;
+    hasExtraPage = true;
+    _extraPages.addAll(items);
     if (lastCursor != null) {
       _lastCursor = lastCursor;
     }
@@ -83,6 +113,15 @@ class PagedFirestoreMerge<T, C> {
     return _merge();
   }
 
+  /// Applique une modification locale dans les deux fenêtres déjà chargées.
+  List<T> replace(T updated) {
+    final id = idOf(updated);
+    T patch(T item) => idOf(item) == id ? updated : item;
+    _firstPage = _firstPage.map(patch).toList();
+    _extraPages = _extraPages.map(patch).toList();
+    return _merge();
+  }
+
   List<T> _merge() {
     final byId = <String, T>{};
     for (final item in _extraPages) {
@@ -94,4 +133,18 @@ class PagedFirestoreMerge<T, C> {
     final merged = byId.values.toList()..sort(compare);
     return merged;
   }
+}
+
+/// Le curseur et le nombre de documents viennent toujours de la page brute.
+/// Une donnée illisible ne doit ni bloquer la page ni finir dans les journaux.
+List<T> parsePageItems<D, T>(Iterable<D> docs, T Function(D) parse) {
+  final items = <T>[];
+  for (final doc in docs) {
+    try {
+      items.add(parse(doc));
+    } catch (_) {
+      // L'écart entre rawCount et items.length est présenté à l'opérateur.
+    }
+  }
+  return items;
 }

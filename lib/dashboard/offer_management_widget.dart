@@ -291,7 +291,7 @@ class _OfferManagementWidgetState extends State<OfferManagementWidget> {
         ),
         AdminDataCardField(
           label: 'Candidats',
-          value: Text('${offre.candidats.length}'),
+          value: Text('${offre.participantCount}'),
         ),
       ],
       actions: _buildRowActions(offre),
@@ -359,7 +359,7 @@ class _OfferManagementWidgetState extends State<OfferManagementWidget> {
               ),
               AdminDetailField(
                 label: 'Candidats',
-                value: '${offre.candidats.length}',
+                value: '${offre.participantCount}',
               ),
               AdminDetailField(label: 'Vues', value: '${offre.vues ?? 0}'),
             ],
@@ -469,10 +469,17 @@ class _OfferManagementWidgetState extends State<OfferManagementWidget> {
       }
 
       final loadError = _offreController.lastError.value;
-      if (loadError.isNotEmpty) {
+      final unreadable = _offreController.unreadableCount.value;
+      final noReadableRows =
+          allOffres.isEmpty &&
+          unreadable > 0 &&
+          !_offreController.hasMore.value;
+      if (loadError.isNotEmpty || noReadableRows) {
         return AdminEmptyState(
           title: 'Chargement incomplet',
-          message: loadError,
+          message: loadError.isNotEmpty
+              ? loadError
+              : 'Aucun document lisible sur les $unreadable reçus.',
           icon: Icons.error_outline_rounded,
           actionLabel: 'Réessayer',
           actionIcon: Icons.refresh_rounded,
@@ -484,8 +491,8 @@ class _OfferManagementWidgetState extends State<OfferManagementWidget> {
         final status = Offre.normalizeStatus(offre.statut);
         final statusMatch =
             _selectedStatus == 'Tous' || status == _selectedStatus;
-        final searchMatch =
-            _searchQuery.isEmpty ||
+        if (!statusMatch) return false;
+        return _searchQuery.isEmpty ||
             [
               offre.titre,
               offre.description,
@@ -496,7 +503,6 @@ class _OfferManagementWidgetState extends State<OfferManagementWidget> {
             ].whereType<String>().any(
               (value) => value.toLowerCase().contains(_searchQuery),
             );
-        return statusMatch && searchMatch;
       }).toList();
 
       final page = paginateAdminList(
@@ -523,6 +529,13 @@ class _OfferManagementWidgetState extends State<OfferManagementWidget> {
 
       final stats = AdminStatStrip(
         stats: [
+          if (unreadable > 0)
+            AdminStat(
+              label: 'illisibles',
+              value: '$unreadable',
+              tone: AdminTheme.warning,
+              tooltip: 'Documents reçus mais impossibles à afficher',
+            ),
           AdminStat(label: 'affichées', value: '${filtered.length}'),
           AdminStat(
             label: 'ouvertes',
@@ -543,7 +556,11 @@ class _OfferManagementWidgetState extends State<OfferManagementWidget> {
       );
 
       final Widget body;
-      if (filtered.isEmpty) {
+      if (filtered.isEmpty && _offreController.hasMore.value) {
+        body = AdminEmptyState.partialList(
+          onAction: _offreController.loadMoreOffres,
+        );
+      } else if (filtered.isEmpty) {
         body = allOffres.isEmpty
             ? AdminEmptyState(
                 title: 'Aucune offre à modérer',
@@ -609,7 +626,7 @@ class _OfferManagementWidgetState extends State<OfferManagementWidget> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              Text('${offre.candidats.length}'),
+              Text('${offre.participantCount}'),
               AdminPill(
                 label: _statusLabel(status),
                 color: _statusColor(status),

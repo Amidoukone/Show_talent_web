@@ -110,7 +110,6 @@ class ContractProofController extends GetxController {
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen(
       _handleAuthStateChanged,
     );
-    _handleAuthStateChanged(FirebaseAuth.instance.currentUser);
   }
 
   @override
@@ -146,9 +145,7 @@ class ContractProofController extends GetxController {
 
   void _listenPendingProofs({int limit = _initialLoadLimit}) {
     if (FirebaseAuth.instance.currentUser == null) {
-      pendingProofs.clear();
-      lastError.value = '';
-      isLoading.value = false;
+      _stopStream(clearData: true);
       return;
     }
 
@@ -162,17 +159,20 @@ class ContractProofController extends GetxController {
         .snapshots()
         .listen(
           (snapshot) {
-            final docs = snapshot.docs.take(limit).toList();
-            final users = _parse(docs);
-            unreadableProfiles.value = docs.length - users.length;
+            final docs = snapshot.docs;
+            final visible = docs.take(limit);
+            final users = _parse(visible);
+            unreadableProfiles.value = visible.length - users.length;
             _setPendingProofs(users);
-            hasMore.value = snapshot.docs.length > limit;
+            hasMore.value = docs.length > limit;
             lastError.value = '';
             isLoading.value = false;
           },
           onError: (Object error) {
             debugPrint('Flux Firestore des pieces indisponible : $error');
             pendingProofs.clear();
+            unreadableProfiles.value = 0;
+            hasMore.value = false;
             lastError.value =
                 'Impossible de charger les pièces à examiner. Vérifiez votre '
                 'connexion puis réessayez.';
@@ -199,6 +199,7 @@ class ContractProofController extends GetxController {
   /// Étend la fenêtre suivie pour que les verdicts des autres opérateurs
   /// et les dépôts de remplacement soient visibles sur toutes ses pages.
   Future<void> loadMoreProofs() async {
+    if (_visualQaMode) return;
     if (hasMore.value) {
       _listenPendingProofs(limit: _loadLimit + _loadMoreIncrement);
     }

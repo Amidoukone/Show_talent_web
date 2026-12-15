@@ -688,7 +688,11 @@ class _ClubLinkExceptionsWidgetState extends State<ClubLinkExceptionsWidget> {
           : null;
 
       final Widget body;
-      if (filtered.isEmpty) {
+      if (filtered.isEmpty && _controller.hasMore.value) {
+        body = AdminEmptyState.partialList(
+          onAction: _controller.loadMoreLinks,
+        );
+      } else if (filtered.isEmpty) {
         body = allLinks.isEmpty
             ? AdminEmptyState(
                 title: 'Aucun rattachement en cours',

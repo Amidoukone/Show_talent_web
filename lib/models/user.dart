@@ -72,6 +72,11 @@ class AppUser {
   List<String> contactLeakFields;
 
   DateTime? birthDate;
+  final bool isManagedProfile;
+  final bool managedPlayerArchived;
+  final bool hasSubmittedProfile;
+  bool get awaitsClubReview => isManagedProfile && !hasSubmittedProfile;
+
   bool isMinorProfile;
   bool minorProfileApproved;
 
@@ -174,6 +179,9 @@ class AppUser {
     this.contactLeakFlagged = false,
     this.contactLeakFields = const [],
     this.birthDate,
+    this.isManagedProfile = false,
+    this.managedPlayerArchived = false,
+    this.hasSubmittedProfile = false,
     this.isMinorProfile = false,
     this.minorProfileApproved = false,
     this.minorMediaConsentApproved = false,
@@ -304,6 +312,9 @@ class AppUser {
           .where((entry) => entry.isNotEmpty)
           .toList(),
       birthDate: _parseNullableDate(map['birthDate']),
+      isManagedProfile: map['isManagedProfile'] == true,
+      managedPlayerArchived: map['managedPlayerArchived'] == true,
+      hasSubmittedProfile: map['profileSubmittedAt'] != null,
       isMinorProfile: map['isMinorProfile'] == true,
       minorProfileApproved: map['minorProfileApproved'] == true,
       minorMediaConsentApproved: map['minorMediaConsentApproved'] == true,
@@ -560,6 +571,9 @@ class AppUser {
 
   bool get canBeProfileVerifiedByAdmin {
     return !isAdminPortalOnly &&
+        !awaitsClubReview &&
+        !managedPlayerArchived &&
+        !isMinorProfile &&
         isEffectivelyActiveAccount &&
         isMvpProfileComplete;
   }
@@ -570,6 +584,9 @@ class AppUser {
   /// repère d'accès (`AdminAccountStatusChips`). Les deux se recouvraient,
   /// au point d'afficher le même mot dans deux colonnes voisines.
   String get profileTrustLabel {
+    if (managedPlayerArchived) return 'Retiré de l’effectif';
+    if (awaitsClubReview) return 'Déclaration à valider';
+    if (isMinorProfile) return 'Profil mineur';
     if (isProfileTrusted) return 'Profil certifié';
     if (profileVerified && !isEffectivelyActiveAccount) {
       return 'Certification suspendue';

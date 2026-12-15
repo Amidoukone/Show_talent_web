@@ -325,7 +325,7 @@ class AdminContentService {
         'decision': decision,
         if (normalizedReason != null && normalizedReason.isNotEmpty)
           'rejectionReason': normalizedReason,
-        if (guardianConsent != null) 'guardianConsent': guardianConsent,
+        'guardianConsent': ?guardianConsent,
       },
       fallbackMessage:
           'Examen de la déclaration impossible pour le moment. Réessayez.',

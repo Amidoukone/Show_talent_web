@@ -80,11 +80,11 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
   /// certifie un profil et la fiche continue d'annoncer « non certifié ».
   String? _selectedUid;
 
-  /// La note de certification est le seul champ que la liste ne porte pas :
-  /// elle vit dans users/{uid}/private/adminNotes et se lit à la demande
-  /// (téléphone, e-mail et motif de suspension arrivent, eux, par le
-  /// miroir users/{uid}/private/contact du contrôleur).
+  // Coordonnées réservées à la fiche sélectionnée. La liste peut avoir
+  // été chargée avant la dernière modification du téléphone.
+  Map<String, dynamic>? _detailContact;
   String? _detailVerificationNote;
+  int _detailRequest = 0;
   bool _detailLoading = false;
   String? _detailError;
 
@@ -174,7 +174,8 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
   }
 
   bool _canInvite(AppUser user) {
-    return _isAdminManagedAccount(user) || _isProtectedSupportAccount(user);
+    return !user.isManagedProfile &&
+        (_isAdminManagedAccount(user) || _isProtectedSupportAccount(user));
   }
 
   /// Le compte nommé dans `config/messaging.supportUids` (aujourd'hui
@@ -760,11 +761,12 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
       return;
     }
 
-    if (!user.isMvpProfileComplete) {
+    if (user.awaitsClubReview || !user.isMvpProfileComplete) {
       showAdminFeedback(
         title: 'Profil incomplet',
-        message:
-            'Le profil doit au minimum respecter les champs essentiels utilisés par le mobile avant certification.',
+        message: user.isPlayer
+            ? 'Vérifiez le nom et le club actuel. Pour un joueur sans compte, examinez d’abord sa déclaration dans « Joueurs gérés ».'
+            : 'Complétez les informations obligatoires du profil avant certification.',
         tone: AdminBannerTone.warning,
       );
       return;
@@ -941,25 +943,33 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
   /// global vers users/{uid}/private) est inchangée, elle alimente
   /// maintenant le panneau au lieu de la modale.
   Future<void> _openDetail(AppUser user) async {
+    final request = ++_detailRequest;
     setState(() {
       _selectedUid = user.uid;
       _detailVerificationNote = null;
+      _detailContact = null;
       _detailLoading = true;
       _detailError = null;
     });
 
     try {
       final enriched = await _userController.fetchUserWithPrivateFields(user);
-      if (!mounted || _selectedUid != user.uid) {
+      if (!mounted || request != _detailRequest || _selectedUid != user.uid) {
         return;
       }
       setState(() {
         _detailVerificationNote = enriched.profileVerificationNote;
+        _detailContact = {
+          'phone': enriched.phone,
+          'email': enriched.email,
+          'birthDate': enriched.birthDate,
+          'authDisabledReason': enriched.authDisabledReason,
+        };
         _detailLoading = false;
       });
     } catch (error) {
       debugPrint('Lecture des champs privés impossible : $error');
-      if (!mounted || _selectedUid != user.uid) {
+      if (!mounted || request != _detailRequest || _selectedUid != user.uid) {
         return;
       }
       setState(() {
@@ -972,9 +982,11 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
   }
 
   void _closeDetail() {
+    _detailRequest++;
     setState(() {
       _selectedUid = null;
       _detailVerificationNote = null;
+      _detailContact = null;
       _detailLoading = false;
       _detailError = null;
     });
@@ -997,13 +1009,12 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
       if (user.uid != uid) {
         continue;
       }
-      if (_detailVerificationNote == null) {
-        return user;
-      }
-      return AppUser.fromMap({
-        ...user.toMap(),
-        'profileVerificationNote': _detailVerificationNote,
-      });
+      if (_detailContact == null) return user;
+      return AppUser.fromMap(
+        user.toMap(),
+        privateContact: _detailContact,
+        adminNotes: {'profileVerificationNote': _detailVerificationNote},
+      );
     }
 
     return null;
@@ -1041,7 +1052,8 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
               (canVerify ||
                       _canReviewPendingProfile(user) ||
                       _canWithdrawCertification(user)) &&
-                  (user.profileVerified || !user.isMinorProfile)
+                  (user.profileVerified ||
+                      (!user.isMinorProfile && !user.awaitsClubReview))
               ? () {
                   if (user.profileVerified) {
                     _unverifyManagedAccountProfile(user);
@@ -1051,30 +1063,31 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
                 }
               : null,
         ),
-        AdminRowAction(
-          icon: user.authDisabled
-              ? Icons.lock_open_rounded
-              : Icons.lock_outline_rounded,
-          label: user.authDisabled
-              ? (user.awaitsGuardianConsent
-                    ? 'Enregistrez d’abord l’accord parental avant de réactiver l’accès'
-                    : 'Réactiver l’accès')
-              : (_isProtectedSupportAccount(user)
-                    ? 'Tient la messagerie médiatisée : suspension refusée par le serveur'
-                    : 'Suspendre l’accès'),
-          color: user.authDisabled ? AdminTheme.success : AdminTheme.warning,
-          onPressed:
-              (user.authDisabled && user.awaitsGuardianConsent) ||
-                  (!user.authDisabled && _isProtectedSupportAccount(user))
-              ? null
-              : () {
-                  if (user.authDisabled) {
-                    _enableManagedAccountAuth(user);
-                  } else {
-                    _disableManagedAccountAuth(user);
-                  }
-                },
-        ),
+        if (!user.isManagedProfile)
+          AdminRowAction(
+            icon: user.authDisabled
+                ? Icons.lock_open_rounded
+                : Icons.lock_outline_rounded,
+            label: user.authDisabled
+                ? (user.awaitsGuardianConsent
+                      ? 'Enregistrez d’abord l’accord parental avant de réactiver l’accès'
+                      : 'Réactiver l’accès')
+                : (_isProtectedSupportAccount(user)
+                      ? 'Tient la messagerie médiatisée : suspension refusée par le serveur'
+                      : 'Suspendre l’accès'),
+            color: user.authDisabled ? AdminTheme.success : AdminTheme.warning,
+            onPressed:
+                (user.authDisabled && user.awaitsGuardianConsent) ||
+                    (!user.authDisabled && _isProtectedSupportAccount(user))
+                ? null
+                : () {
+                    if (user.authDisabled) {
+                      _enableManagedAccountAuth(user);
+                    } else {
+                      _disableManagedAccountAuth(user);
+                    }
+                  },
+          ),
       ],
       overflow: [
         // Une action structurellement impossible — compte du portail,
@@ -1112,7 +1125,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
             color: AdminTheme.warning,
             onPressed: () => _revokeApprovedContractProof(user),
           ),
-        if (isManaged)
+        if (isManaged && !user.isManagedProfile)
           AdminRowAction(
             icon: Icons.manage_accounts_outlined,
             label: 'Changer le rôle',
@@ -1206,7 +1219,8 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
         if ((canVerify ||
                 _canReviewPendingProfile(user) ||
                 _canWithdrawCertification(user)) &&
-            (user.profileVerified || !user.isMinorProfile))
+            (user.profileVerified ||
+                (!user.isMinorProfile && !user.awaitsClubReview)))
           ElevatedButton(
             onPressed: busy
                 ? null
@@ -1351,6 +1365,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
       }
 
       final roleAndSearchMatches = _userController.userList.where((user) {
+        if (user.managedPlayerArchived) return false;
         final matchesRole = selectedRole == 'Tous' || user.role == selectedRole;
         final normalizedQuery = searchQuery.toLowerCase();
         final matchesSearch =

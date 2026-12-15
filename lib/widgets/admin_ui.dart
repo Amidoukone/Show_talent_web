@@ -854,6 +854,15 @@ class AdminLoadingState extends StatelessWidget {
 
 /// État vide ou en erreur : une icône discrète, une phrase, une sortie.
 class AdminEmptyState extends StatelessWidget {
+  const AdminEmptyState.partialList({
+    required VoidCallback this.onAction,
+    super.key,
+  }) : title = 'Aucun résultat parmi les éléments chargés',
+       message = 'Chargez la suite pour poursuivre dans cette vue.',
+       icon = Icons.search,
+       actionLabel = 'Charger la suite',
+       actionIcon = Icons.expand_more_rounded;
+
   const AdminEmptyState({
     required this.title,
     required this.message,

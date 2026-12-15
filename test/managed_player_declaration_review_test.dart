@@ -52,6 +52,13 @@ class _SeededDeclarationController extends ManagedPlayerDeclarationController {
   final Map<String, AppUser> playersByUid;
   final List<String> fetchedUids = <String>[];
 
+  int loadMoreCalls = 0;
+
+  @override
+  Future<void> loadMoreDeclarations() async {
+    loadMoreCalls++;
+  }
+
   @override
   // ignore: must_call_super
   void onInit() {}
@@ -85,7 +92,12 @@ ManagedPlayerDeclaration _declaration({
     'status': status,
     'declaredAt': Timestamp.fromDate(declaredAt ?? DateTime(2026, 10, 1)),
     'declaredUnderAgreementRef': ?agreementRef,
-    'declaredFacts': ?declaredFacts,
+    'declaredFacts':
+        declaredFacts ??
+        {
+          'positionCodes': ['ST'],
+          'nationalities': ['ML'],
+        },
     'managedPlayerArchived': archived,
   });
 }
@@ -108,7 +120,7 @@ AppUser _managedPlayer({
   });
 }
 
-Future<void> _pumpReview(
+Future<_SeededDeclarationController> _pumpReview(
   WidgetTester tester, {
   required List<ManagedPlayerDeclaration> declarations,
   Map<String, AppUser> playersByUid = const <String, AppUser>{},
@@ -138,6 +150,7 @@ Future<void> _pumpReview(
     ),
   );
   await tester.pump();
+  return controller;
 }
 
 void main() {
@@ -230,22 +243,26 @@ void main() {
       when(() => callable.call(any())).thenAnswer((_) async => result);
     });
 
-    test('approuver sans accord parental n envoie pas guardianConsent', () async {
-      final response = await service.reviewManagedPlayerDeclaration(
-        declarationId: ' d1 ',
-        decision: ManagedPlayerDeclaration.decisionApprove,
-      );
+    test(
+      'approuver sans accord parental n envoie pas guardianConsent',
+      () async {
+        final response = await service.reviewManagedPlayerDeclaration(
+          declarationId: ' d1 ',
+          decision: ManagedPlayerDeclaration.decisionApprove,
+        );
 
-      expect(response.success, isTrue);
-      verify(() => functions.httpsCallable('reviewManagedPlayerDeclaration'))
-          .called(1);
-      verify(
-        () => callable.call(<String, dynamic>{
-          'declarationId': 'd1',
-          'decision': 'approve',
-        }),
-      ).called(1);
-    });
+        expect(response.success, isTrue);
+        verify(
+          () => functions.httpsCallable('reviewManagedPlayerDeclaration'),
+        ).called(1);
+        verify(
+          () => callable.call(<String, dynamic>{
+            'declarationId': 'd1',
+            'decision': 'approve',
+          }),
+        ).called(1);
+      },
+    );
 
     test('approuver un mineur envoie l accord parental consigne', () async {
       await service.reviewManagedPlayerDeclaration(
@@ -342,9 +359,7 @@ void main() {
         expect(
           AppRoutes.resolveDashboardInitialIndex(
             environment: AppEnvironment.local,
-            uri: Uri.parse(
-              'http://localhost:8080/#/admin-dashboard?tab=$slug',
-            ),
+            uri: Uri.parse('http://localhost:8080/#/admin-dashboard?tab=$slug'),
           ),
           index,
           reason: 'le lien profond « $slug » doit ouvrir la file',
@@ -354,11 +369,47 @@ void main() {
   });
 
   group('ecran de revue', () {
+    testWidgets('une recherche peut continuer sur la page suivante', (
+      tester,
+    ) async {
+      final controller = await _pumpReview(
+        tester,
+        declarations: [
+          _declaration(
+            id: 'd1',
+            managedPlayerUid: 'player-1',
+            clubUid: 'club-1',
+          ),
+        ],
+      );
+      controller.hasMore.value = true;
+      await tester.enterText(find.byType(TextField), 'introuvable');
+      await tester.pumpAndSettle();
+      final next = find.text('Charger les déclarations suivantes');
+      await tester.ensureVisible(next);
+      await tester.tap(next);
+      expect(controller.loadMoreCalls, 1);
+    });
+
+    testWidgets('une file illisible reste signalée comme en attente', (
+      tester,
+    ) async {
+      final controller = await _pumpReview(tester, declarations: const []);
+      controller.unreadableDeclarations.value = 2;
+      await tester.pump();
+      expect(find.text('Déclarations en attente illisibles'), findsOneWidget);
+      expect(find.text('Aucune déclaration à examiner'), findsNothing);
+    });
+
     testWidgets('une declaration en attente est listee', (tester) async {
       await _pumpReview(
         tester,
         declarations: [
-          _declaration(id: 'd1', managedPlayerUid: 'player-1', clubUid: 'club-1'),
+          _declaration(
+            id: 'd1',
+            managedPlayerUid: 'player-1',
+            clubUid: 'club-1',
+          ),
         ],
       );
 
@@ -465,73 +516,108 @@ void main() {
       },
     );
 
-    testWidgets(
-      'une fiche joueur introuvable desarme l approbation',
-      (tester) async {
-        await _pumpReview(
-          tester,
-          declarations: [
-            _declaration(
-              id: 'd1',
-              managedPlayerUid: 'player-1',
-              clubUid: 'club-1',
-            ),
-          ],
-          playersByUid: const <String, AppUser>{},
-        );
-
-        await tester.tap(find.byIcon(Icons.gavel_rounded).first);
-        await tester.pumpAndSettle();
-
-        expect(
-          find.textContaining('La fiche de ce joueur n’a pas pu être lue'),
-          findsOneWidget,
-        );
-        expect(
-          tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-          isNull,
-        );
-      },
-    );
-
-    testWidgets(
-      'un joueur retire par la structure desarme l examen',
-      (tester) async {
-        // Le bug reel que ce test fixe : archiveManagedPlayer ne touche
-        // jamais le `status` de la declaration en attente, seulement son
-        // marqueur `managedPlayerArchived`. Sans ce garde-fou, approuver ici
-        // republierait les faits -- et reactiverait un mineur jamais encore
-        // approuve -- sur un joueur que la structure a deja cesse de gerer.
-        await _pumpReview(
-          tester,
-          declarations: [
-            _declaration(
-              id: 'd1',
-              managedPlayerUid: 'player-1',
-              clubUid: 'club-1',
-              archived: true,
-            ),
-          ],
-          playersByUid: {'player-1': _managedPlayer(uid: 'player-1')},
-        );
-
-        expect(find.text('Retiré par la structure'), findsOneWidget);
-
-        final gavelButton = tester.widget<IconButton>(
-          find.ancestor(
-            of: find.byIcon(Icons.gavel_rounded),
-            matching: find.byType(IconButton),
+    testWidgets('une fiche joueur introuvable desarme l approbation', (
+      tester,
+    ) async {
+      await _pumpReview(
+        tester,
+        declarations: [
+          _declaration(
+            id: 'd1',
+            managedPlayerUid: 'player-1',
+            clubUid: 'club-1',
           ),
-        );
-        expect(gavelButton.onPressed, isNull);
-      },
-    );
+        ],
+        playersByUid: const <String, AppUser>{},
+      );
+
+      await tester.tap(find.byIcon(Icons.gavel_rounded).first);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('La fiche de ce joueur n’a pas pu être lue'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('un joueur retire par la structure desarme l examen', (
+      tester,
+    ) async {
+      // Le bug reel que ce test fixe : archiveManagedPlayer ne touche
+      // jamais le `status` de la declaration en attente, seulement son
+      // marqueur `managedPlayerArchived`. Sans ce garde-fou, approuver ici
+      // republierait les faits -- et reactiverait un mineur jamais encore
+      // approuve -- sur un joueur que la structure a deja cesse de gerer.
+      await _pumpReview(
+        tester,
+        declarations: [
+          _declaration(
+            id: 'd1',
+            managedPlayerUid: 'player-1',
+            clubUid: 'club-1',
+            archived: true,
+          ),
+        ],
+        playersByUid: {'player-1': _managedPlayer(uid: 'player-1')},
+      );
+
+      expect(find.text('Retiré par la structure'), findsOneWidget);
+
+      final gavelButton = tester.widget<IconButton>(
+        find.ancestor(
+          of: find.byIcon(Icons.gavel_rounded),
+          matching: find.byType(IconButton),
+        ),
+      );
+      expect(gavelButton.onPressed, isNull);
+    });
+
+    testWidgets('dossier incomplet, validation bloquée et motif proposé', (
+      tester,
+    ) async {
+      await _pumpReview(
+        tester,
+        declarations: [
+          _declaration(
+            id: 'd',
+            managedPlayerUid: 'p',
+            clubUid: 'c',
+            declaredFacts: {
+              'positionCodes': ['ST'],
+            },
+          ),
+        ],
+        playersByUid: {'p': _managedPlayer(uid: 'p')},
+      );
+      await tester.tap(find.byIcon(Icons.gavel_rounded).first);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      expect(find.textContaining('Ajoutez une nationalité'), findsOneWidget);
+      await tester.tap(find.text('Refuser').first);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNotNull,
+      );
+      expect(find.textContaining('Ajoutez une nationalité'), findsOneWidget);
+    });
 
     testWidgets('refuser exige un motif', (tester) async {
       await _pumpReview(
         tester,
         declarations: [
-          _declaration(id: 'd1', managedPlayerUid: 'player-1', clubUid: 'club-1'),
+          _declaration(
+            id: 'd1',
+            managedPlayerUid: 'player-1',
+            clubUid: 'club-1',
+          ),
         ],
         playersByUid: {'player-1': _managedPlayer(uid: 'player-1')},
       );
@@ -559,44 +645,43 @@ void main() {
       );
     });
 
-    testWidgets(
-      'un verdict applique retire la declaration de la file',
-      (tester) async {
-        final functions = _MockFirebaseFunctions();
-        final callable = _MockHttpsCallable();
-        when(() => functions.httpsCallable(any())).thenReturn(callable);
-        final result = _MockHttpsCallableResult();
-        when(() => result.data).thenReturn(<String, dynamic>{
-          'success': true,
-          'code': 'managed_player_declaration_approved',
-          'message': 'Déclaration approuvée.',
-        });
-        when(() => callable.call(any())).thenAnswer((_) async => result);
+    testWidgets('un verdict applique retire la declaration de la file', (
+      tester,
+    ) async {
+      final functions = _MockFirebaseFunctions();
+      final callable = _MockHttpsCallable();
+      when(() => functions.httpsCallable(any())).thenReturn(callable);
+      final result = _MockHttpsCallableResult();
+      when(() => result.data).thenReturn(<String, dynamic>{
+        'success': true,
+        'code': 'managed_player_declaration_approved',
+        'message': 'Déclaration approuvée.',
+      });
+      when(() => callable.call(any())).thenAnswer((_) async => result);
 
-        await _pumpReview(
-          tester,
-          declarations: [
-            _declaration(
-              id: 'd1',
-              managedPlayerUid: 'player-1',
-              clubUid: 'club-1',
-            ),
-          ],
-          playersByUid: {'player-1': _managedPlayer(uid: 'player-1')},
-          adminContentService: AdminContentService(functions: functions),
-        );
+      await _pumpReview(
+        tester,
+        declarations: [
+          _declaration(
+            id: 'd1',
+            managedPlayerUid: 'player-1',
+            clubUid: 'club-1',
+          ),
+        ],
+        playersByUid: {'player-1': _managedPlayer(uid: 'player-1')},
+        adminContentService: AdminContentService(functions: functions),
+      );
 
-        expect(find.text('Issa Koné'), findsOneWidget);
+      expect(find.text('Issa Koné'), findsOneWidget);
 
-        await tester.tap(find.byIcon(Icons.gavel_rounded).first);
-        await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.gavel_rounded).first);
+      await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Approuver').last);
-        await tester.pumpAndSettle();
+      await tester.tap(find.text('Approuver').last);
+      await tester.pumpAndSettle();
 
-        expect(find.text('Issa Koné'), findsNothing);
-        expect(find.text('Aucune déclaration à examiner'), findsOneWidget);
-      },
-    );
+      expect(find.text('Issa Koné'), findsNothing);
+      expect(find.text('Aucune déclaration à examiner'), findsOneWidget);
+    });
   });
 }

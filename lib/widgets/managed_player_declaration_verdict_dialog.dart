@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/managed_player_declaration.dart';
 import '../models/player_club_link.dart' show describeClubLinkFacts;
+import '../models/player_football_profile.dart';
 import '../models/user.dart';
 import '../theme/admin_theme.dart';
 import '../theme/admin_type.dart';
@@ -13,10 +14,9 @@ class ManagedPlayerDeclarationVerdict {
     : approved = true,
       rejectionReason = null;
 
-  const ManagedPlayerDeclarationVerdict.reject({
-    required this.rejectionReason,
-  }) : approved = false,
-       guardianConsent = null;
+  const ManagedPlayerDeclarationVerdict.reject({required this.rejectionReason})
+    : approved = false,
+      guardianConsent = null;
 
   /// Si la déclaration est retenue.
   final bool approved;
@@ -90,7 +90,7 @@ class _ManagedPlayerDeclarationVerdictDialogState
   @override
   void initState() {
     super.initState();
-    _rejectionReasonController = TextEditingController();
+    _rejectionReasonController = TextEditingController(text: _missingFacts);
     _guardianNameController = TextEditingController();
     _guardianEvidenceController = TextEditingController();
   }
@@ -116,13 +116,28 @@ class _ManagedPlayerDeclarationVerdictDialogState
       _guardianNameController.text.trim().length >= 2 &&
       _guardianConsentConfirmed;
 
+  // Les anciennes corrections ne contiennent parfois que le champ modifié.
+  String? get _missingFacts {
+    final player = _player;
+    if (player == null) return null;
+    final facts = PlayerFootballProfile.fromUserMap(_declaration.declaredFacts);
+    final missing = [
+      if (facts.positions.isEmpty && player.football.positions.isEmpty)
+        'un poste',
+      if (facts.nationalities.isEmpty && player.football.nationalities.isEmpty)
+        'une nationalité',
+    ];
+    if (missing.isEmpty) return null;
+    return 'Ajoutez ${missing.join(' et ')} dans Joueurs gérés, puis renvoyez la fiche.';
+  }
+
   bool get _canSubmit {
     if (_rejecting) {
       return _rejectionReasonController.text.trim().isNotEmpty;
     }
 
     final requires = _requiresGuardianConsent;
-    if (requires == null) return false;
+    if (requires == null || _missingFacts != null) return false;
     if (!requires) return true;
     return _hasValidGuardianConsent;
   }
@@ -179,7 +194,10 @@ class _ManagedPlayerDeclarationVerdictDialogState
                           '${formatAdminDateTime(_declaration.declaredAt!)}.',
               ),
               const SizedBox(height: AdminTheme.space2),
-              Text('Faits déclarés par la structure', style: AdminType.labelStrong),
+              Text(
+                'Faits déclarés par la structure',
+                style: AdminType.labelStrong,
+              ),
               const SizedBox(height: AdminTheme.space1),
               SelectableText(
                 declaredFacts.isEmpty
@@ -223,6 +241,12 @@ class _ManagedPlayerDeclarationVerdictDialogState
                         : null,
                   ),
                 ),
+              ] else if (_missingFacts != null) ...[
+                _caption(
+                  'Fiche incomplète. Choisissez « Refuser » pour transmettre la demande de correction au club.',
+                  color: AdminTheme.danger,
+                ),
+                _caption(_missingFacts!),
               ] else if (requires == null) ...[
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -322,9 +346,8 @@ class _ManagedPlayerDeclarationVerdictDialogState
                       'vidéos et CV sur la fiche ; les vidéos restent soumises '
                       'à modération.',
                     ),
-                    onChanged: (value) => setState(
-                      () => _guardianMediaAllowed = value ?? false,
-                    ),
+                    onChanged: (value) =>
+                        setState(() => _guardianMediaAllowed = value ?? false),
                   ),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,

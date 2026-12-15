@@ -863,6 +863,7 @@ class _ContactIntakeManagementWidgetState
         );
       }
 
+      final unreadable = _contactIntakeController.unreadableCount.value;
       final loadError = _contactIntakeController.lastError.value;
       if (loadError.isNotEmpty) {
         return AdminEmptyState(
@@ -875,7 +876,18 @@ class _ContactIntakeManagementWidgetState
         );
       }
 
-      if (allIntakes.isEmpty) {
+      if (allIntakes.isEmpty &&
+          unreadable > 0 &&
+          !_contactIntakeController.hasMore.value) {
+        return AdminEmptyState(
+          title: 'Chargement incomplet',
+          message: 'Impossible de lire les $unreadable dossiers reçus.',
+          icon: Icons.error_outline_rounded,
+          actionLabel: 'Réessayer',
+          onAction: _contactIntakeController.refreshContactIntakes,
+        );
+      }
+      if (allIntakes.isEmpty && !_contactIntakeController.hasMore.value) {
         return AdminEmptyState(
           title: 'Aucune mise en relation à suivre',
           message:
@@ -928,7 +940,11 @@ class _ContactIntakeManagementWidgetState
       final displayed = page.items;
 
       final Widget body;
-      if (filtered.isEmpty) {
+      if (filtered.isEmpty && _contactIntakeController.hasMore.value) {
+        body = AdminEmptyState.partialList(
+          onAction: _contactIntakeController.loadMoreContactIntakes,
+        );
+      } else if (filtered.isEmpty) {
         body = AdminEmptyState(
           title: 'Aucune opportunité dans cette vue',
           message:
@@ -1020,7 +1036,17 @@ class _ContactIntakeManagementWidgetState
       return AdminWorkspace(
         compact: compact,
         bodyMinWidth: _tableMinWidth,
-        toolbar: toolbar,
+        toolbar: unreadable == 0
+            ? toolbar
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  toolbar,
+                  Text(
+                    'Dossiers illisibles exclus des résultats et des compteurs ($unreadable).',
+                  ),
+                ],
+              ),
         stats: _buildPipelineStrip(
           stageCounts: stageCounts,
           strongSignalCount: strongSignalCount,
@@ -1168,9 +1194,7 @@ class _ContactIntakeFollowUpDialogState
               DropdownButtonFormField<String>(
                 initialValue: _selectedStatus,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Statut de suivi',
-                ),
+                decoration: const InputDecoration(labelText: 'Statut de suivi'),
                 items: ContactIntakeController.followUpStatuses
                     .map(
                       (status) => DropdownMenuItem<String>(

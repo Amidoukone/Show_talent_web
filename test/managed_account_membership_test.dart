@@ -329,8 +329,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await openActionMenu(tester);
-
+      expect(find.byType(PopupMenuButton<int>), findsNothing);
+      expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
       expect(find.text('Gérer les droits'), findsNothing);
     });
   });

@@ -18,6 +18,9 @@ class AuthController extends GetxController {
 
   User? get firebaseUser => _firebaseUser.value;
   bool get hasAuthenticatedUser => firebaseUser != null;
+  Stream<String?> get sessionUids =>
+      _firebaseAuth?.authStateChanges().map((user) => user?.uid).distinct() ??
+      const Stream.empty();
 
   @override
   void onReady() {
@@ -55,7 +58,10 @@ class AuthController extends GetxController {
       forceRefresh: forceRefresh,
     );
 
-    if (!result.isAuthorized && signOutOnFailure && user != null) {
+    if (!result.isAuthorized &&
+        signOutOnFailure &&
+        user != null &&
+        _firebaseAuth.currentUser?.uid == user.uid) {
       await signOut();
     }
 

@@ -87,13 +87,18 @@ class UserController extends GetxController {
   /// d'avertissement (voir StatisticsOverviewPanel).
   final Rxn<int> totalUsersCount = Rxn<int>();
 
+  int _usersGeneration = 0;
+
   Future<void> _refreshTotalUsersCount() async {
+    final generation = _usersGeneration;
     try {
       final snapshot = await FirebaseFirestore.instance
           .collection('users')
           .count()
           .get();
-      totalUsersCount.value = snapshot.count;
+      if (generation == _usersGeneration) {
+        totalUsersCount.value = snapshot.count;
+      }
     } catch (error) {
       debugPrint('Comptage total des utilisateurs indisponible : $error');
     }
@@ -122,6 +127,7 @@ class UserController extends GetxController {
     final cursor = _lastDocument;
     if (cursor == null) return;
 
+    final generation = _usersGeneration;
     _isLoadingMoreUsers = true;
     try {
       final snapshot = await FirebaseFirestore.instance
@@ -131,6 +137,7 @@ class UserController extends GetxController {
           .limit(_loadMoreIncrement)
           .get();
 
+      if (generation != _usersGeneration) return;
       final parsedUsers = <AppUser>[];
       var invalidProfiles = 0;
       for (final doc in snapshot.docs) {
@@ -161,6 +168,7 @@ class UserController extends GetxController {
       _applyPrivateContactCache();
       unawaited(_loadPrivateContacts(_userList.map((user) => user.uid)));
     } catch (error, stackTrace) {
+      if (generation != _usersGeneration) return;
       debugPrint(
         'Chargement supplémentaire des utilisateurs impossible : $error',
       );
@@ -168,13 +176,14 @@ class UserController extends GetxController {
       usersLoadError.value =
           'Impossible de charger plus d’utilisateurs. Vérifiez votre connexion puis réessayez.';
     } finally {
-      _isLoadingMoreUsers = false;
+      if (generation == _usersGeneration) _isLoadingMoreUsers = false;
     }
   }
 
   final RxList<String> _grantedAdminClaims = <String>[].obs;
   List<String> get grantedAdminClaims => _grantedAdminClaims;
-  bool get hasRequiredAdminClaims => _grantedAdminClaims.isNotEmpty;
+  bool get hasRequiredAdminClaims =>
+      _grantedAdminClaims.isNotEmpty && user?.hasActiveOperatorProfile == true;
 
   StreamSubscription<User?>? _authSubscription;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _usersSubscription;
@@ -199,7 +208,8 @@ class UserController extends GetxController {
       return;
     }
 
-    if (FirebaseAuth.instance.currentUser == null) {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || user?.uid != uid || !hasRequiredAdminClaims) {
       isLoading.value = false;
       return;
     }
@@ -208,6 +218,7 @@ class UserController extends GetxController {
       return;
     }
 
+    final generation = _usersGeneration;
     unawaited(_refreshTotalUsersCount());
 
     isLoading.value = true;
@@ -220,6 +231,7 @@ class UserController extends GetxController {
         .snapshots()
         .listen(
           (snapshot) {
+            if (generation != _usersGeneration) return;
             final parsedUsers = <AppUser>[];
             var invalidProfiles = 0;
 
@@ -241,11 +253,11 @@ class UserController extends GetxController {
                 ? null
                 : 'Certains profils sont illisibles. La liste ne peut pas être affichée intégralement.';
             _firstPage = parsedUsers;
-            if (snapshot.docs.isNotEmpty) {
-              _lastDocument = snapshot.docs.last;
+            if (_extraPages.isEmpty) {
+              _lastDocument = snapshot.docs.isEmpty ? null : snapshot.docs.last;
+              hasMoreUsers.value = snapshot.docs.length >= _initialLoadLimit;
             }
             _recomputeUsers();
-            hasMoreUsers.value = snapshot.docs.length >= _initialLoadLimit;
             // Réapplique d'abord ce qui est déjà en cache : les AppUser
             // viennent d'être reconstruits et ont perdu leur e-mail.
             _applyPrivateContactCache();
@@ -253,6 +265,11 @@ class UserController extends GetxController {
             unawaited(_loadPrivateContacts(_userList.map((user) => user.uid)));
           },
           onError: (Object error, StackTrace stackTrace) {
+            if (generation != _usersGeneration) return;
+            if (error is FirebaseException &&
+                error.code == 'permission-denied') {
+              clearSessionState();
+            }
             debugPrint('Flux Firestore users indisponible : $error');
             debugPrintStack(stackTrace: stackTrace);
             usersLoadError.value =
@@ -260,7 +277,7 @@ class UserController extends GetxController {
             isLoading.value = false;
           },
           onDone: () {
-            _usersSubscription = null;
+            if (generation == _usersGeneration) _usersSubscription = null;
           },
         );
   }
@@ -290,21 +307,18 @@ class UserController extends GetxController {
     _userList.refresh();
   }
 
-  Future<void> _handleAuthStateChanged(User? user) async {
-    if (user == null) {
-      await _stopUsersStream(clearUsers: true);
-      clearSessionState();
-      return;
-    }
-
-    fetchUsers();
+  void _handleAuthStateChanged(User? current) {
+    // Le chargement du registre attend la validation du rôle et des claims.
+    if (current == null || current.uid != user?.uid) clearSessionState();
   }
 
   /// [loadMoreUsers] ne passe plus par ici : il ne touche pas au flux
   /// temps réel de la première page, donc n'a plus besoin d'invalider le
   /// cache de coordonnées privées pour autant (voir sa propre docstring).
   Future<void> _stopUsersStream({bool clearUsers = false}) async {
-    await _usersSubscription?.cancel();
+    _usersGeneration++;
+    _isLoadingMoreUsers = false;
+    final previous = _usersSubscription;
     _usersSubscription = null;
     _privateContacts.invalidate();
 
@@ -319,6 +333,7 @@ class UserController extends GetxController {
       _lastDocument = null;
       totalUsersCount.value = null;
     }
+    await previous?.cancel();
   }
 
   void setUserFromFirestore(Map<String, dynamic> userData) {
@@ -326,6 +341,7 @@ class UserController extends GetxController {
   }
 
   void clearSessionState() {
+    unawaited(_stopUsersStream(clearUsers: true));
     _user.value = null;
     _grantedAdminClaims.clear();
   }
@@ -346,10 +362,33 @@ class UserController extends GetxController {
     }
 
     final tokenResult = await user.getIdTokenResult(forceRefresh);
+    if (FirebaseAuth.instance.currentUser?.uid != user.uid) return const [];
     final claims = Map<String, dynamic>.from(tokenResult.claims ?? const {});
     final grantedClaims = extractGrantedAdminClaims(claims);
     _grantedAdminClaims.assignAll(grantedClaims);
     return grantedClaims;
+  }
+
+  // Listen to the operator directly. A paginated registry can omit the
+  // signed-in user. The token is still refreshed by the dashboard timer.
+  Stream<bool> watchOperatorAccess() {
+    if (AppEnvironmentConfig.visualQaMode) return const Stream.empty();
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return Stream.value(false);
+    return FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .snapshots(includeMetadataChanges: true)
+        .where(
+          (doc) => !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites,
+        )
+        .map((doc) {
+          final data = doc.data();
+          return data != null &&
+              data['role'] == 'admin' &&
+              _parseUserData(data, fallbackUid: uid).hasActiveOperatorProfile;
+        })
+        .distinct();
   }
 
   Future<AdminAccessResult> evaluateAdminAccess({
@@ -371,8 +410,13 @@ class UserController extends GetxController {
       final userDoc = await FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
-          .get();
+          .get(const GetOptions(source: Source.server));
 
+      if (FirebaseAuth.instance.currentUser?.uid != user.uid) {
+        return const AdminAccessResult.denied(
+          AdminAccessMessages.sessionExpired,
+        );
+      }
       if (!userDoc.exists) {
         clearSessionState();
         return const AdminAccessResult.denied(AdminAccessMessages.userNotFound);
@@ -388,6 +432,11 @@ class UserController extends GetxController {
         forceRefresh: forceRefresh,
       );
 
+      if (FirebaseAuth.instance.currentUser?.uid != user.uid) {
+        return const AdminAccessResult.denied(
+          AdminAccessMessages.sessionExpired,
+        );
+      }
       if (grantedClaims.isEmpty) {
         clearSessionState();
         return const AdminAccessResult.denied(
@@ -395,19 +444,26 @@ class UserController extends GetxController {
         );
       }
 
-      if (!isAdminPortalOnlyRole(appUser.role)) {
+      if (userDoc.data()?['role'] != 'admin' ||
+          !isAdminPortalOnlyRole(appUser.role)) {
         clearSessionState();
         return const AdminAccessResult.denied(AdminAccessMessages.roleDenied);
       }
 
-      if (appUser.authDisabled) {
+      if (!appUser.hasActiveOperatorProfile) {
         clearSessionState();
         return const AdminAccessResult.denied(AdminAccessMessages.authDisabled);
       }
 
       _user.value = appUser;
+      fetchUsers();
       return AdminAccessResult.authorized(grantedClaims: grantedClaims);
     } catch (error) {
+      if (FirebaseAuth.instance.currentUser?.uid != user.uid) {
+        return const AdminAccessResult.denied(
+          AdminAccessMessages.sessionExpired,
+        );
+      }
       clearSessionState();
       return AdminAccessResult.denied(
         'Impossible de vérifier la session admin : $error',
@@ -417,8 +473,7 @@ class UserController extends GetxController {
 
   AppUser _parseUserData(Map<String, dynamic> userData, {String? fallbackUid}) {
     final normalized = Map<String, dynamic>.from(userData);
-    final existingUid = normalized['uid']?.toString().trim() ?? '';
-    if (existingUid.isEmpty && fallbackUid != null && fallbackUid.isNotEmpty) {
+    if (fallbackUid != null && fallbackUid.isNotEmpty) {
       normalized['uid'] = fallbackUid;
     }
 
@@ -435,15 +490,27 @@ class UserController extends GetxController {
     final usersRef = FirebaseFirestore.instance
         .collection('users')
         .doc(baseUser.uid);
+    final operator = FirebaseAuth.instance.currentUser?.uid;
+    if (operator == null || user?.uid != operator || !hasRequiredAdminClaims) {
+      throw StateError(AdminAccessMessages.sessionExpired);
+    }
+    const server = GetOptions(source: Source.server);
     final results = await Future.wait([
-      usersRef.collection('private').doc('contact').get(),
-      usersRef.collection('private').doc('adminNotes').get(),
+      usersRef.get(server),
+      usersRef.collection('private').doc('contact').get(server),
+      usersRef.collection('private').doc('adminNotes').get(server),
     ]);
-
+    if (operator != FirebaseAuth.instance.currentUser?.uid ||
+        user?.uid != operator ||
+        !hasRequiredAdminClaims) {
+      throw StateError(AdminAccessMessages.sessionExpired);
+    }
+    final profile = results.first.data();
+    if (profile == null) throw StateError(AdminAccessMessages.userNotFound);
     return AppUser.fromMap(
-      baseUser.toMap(),
-      privateContact: results[0].data(),
-      adminNotes: results[1].data(),
+      {...profile, 'uid': baseUser.uid},
+      privateContact: results[1].data(),
+      adminNotes: results[2].data(),
     );
   }
 

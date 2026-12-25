@@ -82,6 +82,7 @@ Future<_FakeDocumentService> _pumpDialog(
   WidgetTester tester, {
   List<AdminStoredDocument> documents = const <AdminStoredDocument>[],
   bool listThrows = false,
+  AppUser? player,
 }) async {
   final service = _FakeDocumentService(
     documents: documents,
@@ -94,7 +95,7 @@ Future<_FakeDocumentService> _pumpDialog(
     tester,
     Builder(
       builder: (context) => ManagedProfileEditDialog(
-        user: _minorPlayer(),
+        user: player ?? _minorPlayer(),
         documentService: service,
       ),
     ),
@@ -112,9 +113,7 @@ void main() {
       );
 
       expect(
-        RegExp(r'^guardian_consent_[0-9]+\.(pdf|jpg|jpeg|png)$').hasMatch(
-          name,
-        ),
+        RegExp(r'^guardian_consent_[0-9]+\.(pdf|jpg|jpeg|png)$').hasMatch(name),
         isTrue,
         reason: name,
       );
@@ -178,6 +177,28 @@ void main() {
   });
 
   group('dialogue de profil', () {
+    testWidgets(
+      'un ancien accord peut être actualisé sans diffusion publique implicite',
+      (tester) async {
+        final player = _minorPlayer(isMinorProfile: true)
+          ..minorProfileApproved = true
+          ..minorMediaConsentApproved = true;
+        await _pumpDialog(tester, player: player);
+        final renew = find.text('Actualiser les autorisations parentales');
+        await tester.ensureVisible(renew);
+        await tester.tap(renew);
+        await tester.pumpAndSettle();
+        final option = find.widgetWithText(
+          CheckboxListTile,
+          'Accord distinct de diffusion publique des vidéos',
+        );
+        await tester.ensureVisible(option);
+        expect(tester.widget<CheckboxListTile>(option).value, isFalse);
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        expect(tester.widget<CheckboxListTile>(option).value, isTrue);
+      },
+    );
     testWidgets('les justificatifs deja deposes sont listes et ouvrables', (
       tester,
     ) async {
@@ -185,7 +206,8 @@ void main() {
         tester,
         documents: [
           AdminStoredDocument(
-            objectPath: 'identityDocuments/m1/guardianConsent/'
+            objectPath:
+                'identityDocuments/m1/guardianConsent/'
                 'guardian_consent_1.pdf',
             name: 'guardian_consent_1.pdf',
             sizeBytes: 120 * 1024,
@@ -207,9 +229,7 @@ void main() {
       ]);
     });
 
-    testWidgets('un dossier vide le dit sans crier a la panne', (
-      tester,
-    ) async {
+    testWidgets('un dossier vide le dit sans crier a la panne', (tester) async {
       await _pumpDialog(tester);
 
       expect(find.textContaining('Aucun justificatif déposé'), findsOneWidget);
@@ -217,9 +237,7 @@ void main() {
       expect(find.text('Ouvrir'), findsNothing);
     });
 
-    testWidgets('une lecture refusee laisse le depot possible', (
-      tester,
-    ) async {
+    testWidgets('une lecture refusee laisse le depot possible', (tester) async {
       await _pumpDialog(tester, listThrows: true);
 
       expect(

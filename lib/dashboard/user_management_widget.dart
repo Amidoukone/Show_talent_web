@@ -10,6 +10,9 @@ import '../models/admin_action_response.dart';
 import '../models/membership.dart';
 import '../models/user.dart';
 import '../services/admin_content_service.dart';
+import '../services/admin_document_service.dart';
+import '../widgets/admin_document_preview.dart';
+import '../widgets/contract_proof_verdict_dialog.dart';
 import '../services/managed_account_service.dart';
 import '../theme/admin_theme.dart';
 import '../theme/admin_type.dart';
@@ -35,6 +38,7 @@ class UserManagementWidget extends StatefulWidget {
     this.userController,
     this.managedAccountService,
     this.adminContentService,
+    this.documentService,
     super.key,
   });
 
@@ -42,6 +46,7 @@ class UserManagementWidget extends StatefulWidget {
   final UserController? userController;
   final ManagedAccountService? managedAccountService;
   final AdminContentService? adminContentService;
+  final AdminDocumentService? documentService;
 
   @override
   State<UserManagementWidget> createState() => _UserManagementWidgetState();
@@ -144,7 +149,10 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
   /// et pour un compte que l'administration ne suit pas : même garde ici que
   /// dans les callables, pour ne pas proposer une action déjà perdue.
   bool _isMutableManagedAccount(AppUser user) {
-    return _isAdminManagedAccount(user) && !isAdminPortalOnlyRole(user.role);
+    return _isAdminManagedAccount(user) &&
+        !isAdminPortalOnlyRole(user.role) &&
+        !user.accountErasurePending &&
+        !user.managedPlayerArchived;
   }
 
   /// Si ce compte peut porter une habilitation à déclarer des joueurs.
@@ -162,19 +170,23 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
   }
 
   bool _canReviewPendingProfile(AppUser user) {
-    return user.profileVerificationNeedsReview &&
+    return !user.accountErasurePending &&
+        !user.managedPlayerArchived &&
+        user.profileVerificationNeedsReview &&
         !user.isMinorProfile &&
         (_isMutableManagedAccount(user) || user.isPlayer || user.role == 'fan');
   }
 
   bool _canWithdrawCertification(AppUser user) {
-    return user.profileVerified &&
+    return !user.accountErasurePending &&
+        !user.managedPlayerArchived &&
+        user.profileVerified &&
         (_isMutableManagedAccount(user) ||
             (!user.isMinorProfile && (user.isPlayer || user.role == 'fan')));
   }
 
   bool _canInvite(AppUser user) {
-    return !user.isManagedProfile &&
+    return user.canReceiveInvitation &&
         (_isAdminManagedAccount(user) || _isProtectedSupportAccount(user));
   }
 
@@ -333,11 +345,14 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
     );
   }
 
+  // La liste ne charge pas les coordonnées privées.
+  String _accountLabel(AppUser user) => '${user.nom} (${user.uid})';
+
   Future<void> _deleteManagedAccount(AppUser user) async {
     final confirmed = await _confirmAction(
       title: deleteManagedAccountAction.label,
       message:
-          'Cette suppression passe par le service sécurisé et peut supprimer l’accès du compte ${user.email}.',
+          'Cette suppression passe par le service sécurisé et peut supprimer l’accès du compte ${_accountLabel(user)}.',
       confirmLabel: 'Supprimer',
     );
     if (!confirmed) {
@@ -348,7 +363,8 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
       user: user,
       action: deleteManagedAccountAction,
       request: () => _managedAccountService.deleteManagedAccount(uid: user.uid),
-      successMessage: 'La suppression admin a été demandée pour ${user.email}.',
+      successMessage:
+          'La suppression admin a été demandée pour ${_accountLabel(user)}.',
     );
   }
 
@@ -356,7 +372,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
     final confirmed = await _confirmAction(
       title: disableManagedAccountAuthAction.label,
       message:
-          'Cette action suspend immédiatement l’accès au compte ${user.email}. La session mobile sera fermée et les prochaines connexions seront refusées.',
+          'Cette action suspend immédiatement l’accès au compte ${_accountLabel(user)}. La session mobile sera fermée et les prochaines connexions seront refusées.',
       confirmLabel: 'Suspendre',
     );
     if (!confirmed) {
@@ -369,7 +385,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
       request: () =>
           _managedAccountService.disableManagedAccountAuth(uid: user.uid),
       successMessage:
-          'L’accès a été suspendu pour ${user.email}. Le compte ne pourra plus se reconnecter tant qu’il ne sera pas rétabli.',
+          'L’accès a été suspendu pour ${_accountLabel(user)}. Le compte ne pourra plus se reconnecter tant qu’il ne sera pas rétabli.',
     );
   }
 
@@ -379,12 +395,12 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
       action: enableManagedAccountAuthAction,
       request: () =>
           _managedAccountService.enableManagedAccountAuth(uid: user.uid),
-      successMessage: 'L’accès a été réactivé pour ${user.email}.',
+      successMessage: 'L’accès a été réactivé pour ${_accountLabel(user)}.',
     );
   }
 
   Future<void> _changeManagedAccountRole(AppUser user) async {
-    if (!_isAdminManagedAccount(user)) {
+    if (!user.canChangeBusinessRole) {
       showAdminFeedback(
         title: 'Action indisponible',
         message:
@@ -410,7 +426,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Compte cible : ${user.email}'),
+                  Text('Compte cible : ${_accountLabel(user)}'),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: nextRole,
@@ -467,7 +483,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
         role: selectedManagedRole,
       ),
       successMessage:
-          'Le rôle de ${user.email} a été changé vers $selectedManagedRole.',
+          'Le rôle de ${_accountLabel(user)} a été changé vers $selectedManagedRole.',
     );
   }
 
@@ -543,7 +559,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Compte cible : ${user.nom} (${user.email})'),
+                Text('Compte cible : ${_accountLabel(user)}'),
                 const SizedBox(height: 12),
                 Text(
                   verifying
@@ -659,9 +675,79 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
     );
   }
 
+  Future<void> _openContractProof(AppUser user) async {
+    final proof = user.contractStatusProof;
+    if (!proof.hasFile) return;
+    final documents =
+        widget.documentService ??
+        (AppEnvironmentConfig.visualQaMode
+            ? AdminDocumentService.visualQa()
+            : AdminDocumentService());
+    _setActionInFlight(user, 'Ouverture du justificatif');
+    try {
+      final link = await documents.resolve(proof.fileUrl);
+      if (!mounted || _selectedUid != user.uid) return;
+      if (!link.success) {
+        showAdminFeedback(
+          title: 'Ouverture impossible',
+          message: link.message,
+          tone: AdminBannerTone.danger,
+        );
+        return;
+      }
+      final consulted = await showAdminDocumentPreview(context, link);
+      if (!mounted ||
+          !consulted ||
+          !proof.isPending ||
+          user.accountUnavailable ||
+          !user.estActif ||
+          _selectedUid != user.uid) {
+        return;
+      }
+      final current = _detailUser;
+      if (current == null ||
+          current.accountUnavailable ||
+          !current.estActif ||
+          !current.contractStatusProof.isPending ||
+          current.contractStatusProof.fileUrl != proof.fileUrl) {
+        showAdminFeedback(
+          title: 'Dossier modifié',
+          message:
+              'Ouvrez le justificatif actuel avant de rendre votre décision.',
+          tone: AdminBannerTone.warning,
+        );
+        return;
+      }
+      final verdict = await showDialog<ContractProofVerdict>(
+        context: context,
+        builder: (_) => ContractProofVerdictDialog(user: current),
+      );
+      if (!mounted || verdict == null) return;
+      await _runAccountAction(
+        user: current,
+        action: reviewContractStatusProofAction,
+        request: () => _adminContentService.reviewContractStatusProof(
+          uid: current.uid,
+          expectedFileUrl: proof.fileUrl,
+          expectedReviewRevision: proof.reviewRevision,
+          status: verdict.approved
+              ? ContractStatusProof.statusApproved
+              : ContractStatusProof.statusRejected,
+          contractStatus: verdict.contractStatus?.code,
+          contractEndDate: verdict.contractEndDate,
+          note: verdict.note,
+        ),
+        successMessage: 'Décision enregistrée.',
+      );
+    } finally {
+      if (mounted) _clearActionInFlight();
+    }
+  }
+
   bool _canRevokeContractProof(AppUser user) {
     return user.isPlayer &&
-        !user.authDisabled &&
+        !user.accountUnavailable &&
+        user.estActif &&
         user.contractStatusProof.isApproved &&
         user.contractStatusProof.hasFile;
   }
@@ -1028,7 +1114,6 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
   Widget _buildActionCell(AppUser user) {
     final canVerify = _canManageProfileVerification(user);
     final canManage = _isMutableManagedAccount(user);
-    final isManaged = _isAdminManagedAccount(user);
 
     return AdminRowActions(
       busy: _actionInFlightUid == user.uid,
@@ -1063,7 +1148,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
                 }
               : null,
         ),
-        if (!user.isManagedProfile)
+        if (user.canManageLogin)
           AdminRowAction(
             icon: user.authDisabled
                 ? Icons.lock_open_rounded
@@ -1125,7 +1210,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
             color: AdminTheme.warning,
             onPressed: () => _revokeApprovedContractProof(user),
           ),
-        if (isManaged && !user.isManagedProfile)
+        if (user.canChangeBusinessRole)
           AdminRowAction(
             icon: Icons.manage_accounts_outlined,
             label: 'Changer le rôle',
@@ -1137,23 +1222,30 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
             label: 'Renvoyer l’invitation',
             onPressed: () => _resendManagedAccountInvite(user),
           ),
-        if (user.isPlayer && user.isMinorProfile)
+        if (user.isPlayer &&
+            user.isMinorProfile &&
+            user.minorProfileApproved &&
+            !user.managedPlayerArchived &&
+            !user.accountErasurePending)
           AdminRowAction(
             icon: Icons.shield_outlined,
             label: 'Retirer les autorisations parentales',
             color: AdminTheme.warning,
             onPressed: () => _withdrawMinorConsent(user),
           ),
-        AdminRowAction(
-          icon: Icons.delete_outline_rounded,
-          label: _isProtectedSupportAccount(user)
-              ? 'Tient la messagerie médiatisée : suppression refusée par le serveur'
-              : 'Supprimer',
-          color: AdminTheme.danger,
-          onPressed: _isProtectedSupportAccount(user)
-              ? null
-              : () => _deleteManagedAccount(user),
-        ),
+        if (!user.isAdminPortalOnly && !user.isManagedProfile)
+          AdminRowAction(
+            icon: Icons.delete_outline_rounded,
+            label: user.accountErasurePending
+                ? 'Reprendre la suppression'
+                : _isProtectedSupportAccount(user)
+                ? 'Tient la messagerie médiatisée : suppression refusée par le serveur'
+                : 'Supprimer',
+            color: AdminTheme.danger,
+            onPressed: _isProtectedSupportAccount(user)
+                ? null
+                : () => _deleteManagedAccount(user),
+          ),
       ],
     );
   }
@@ -1191,6 +1283,20 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
           : null,
       onClose: _closeDetail,
       actions: [
+        if (user.isPlayer &&
+            user.contractStatusProof.hasFile &&
+            !user.accountErasurePending)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.description_outlined),
+            onPressed: busy ? null : () => _openContractProof(user),
+            label: Text(
+              user.contractStatusProof.isPending &&
+                      !user.accountUnavailable &&
+                      user.estActif
+                  ? 'Examiner le justificatif'
+                  : 'Voir le justificatif',
+            ),
+          ),
         if (_isProtectedSupportAccount(user) && _canInvite(user))
           OutlinedButton(
             onPressed: busy ? null : () => _resendManagedAccountInvite(user),
@@ -1247,7 +1353,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
       onTap: () => _openDetail(user),
       leading: Icon(_rowLeadingIcon, color: _rowLeadingColor, size: 18),
       title: Text(user.nom, style: AdminType.bodyStrong),
-      subtitle: Text(user.email, style: AdminType.caption),
+      subtitle: Text(user.uid, style: AdminType.caption),
       fields: [
         AdminDataCardField(
           label: 'Rôle',
@@ -1534,7 +1640,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
             return [
               AdminCellIdentity(
                 title: user.nom,
-                subtitle: user.email,
+                subtitle: user.uid,
                 icon: _rowLeadingIcon,
                 iconColor: _rowLeadingColor,
               ),

@@ -64,6 +64,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   late int _selectedIndex;
   bool _isAuthorizing = true;
   Timer? _sessionRevalidationTimer;
+  StreamSubscription<bool>? _operatorAccess;
+  StreamSubscription<String?>? _sessionChanges;
+  bool _leaving = false;
+  bool _checkingSession = false;
 
   static const List<_DashboardItem> _dashboardItems = [
     _DashboardItem(
@@ -189,10 +193,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     });
   }
 
-  @override
-  void dispose() {
+  void _stopSessionWatch() {
+    _leaving = true;
+    _sessionChanges?.cancel();
+    _operatorAccess?.cancel();
     _sessionRevalidationTimer?.cancel();
     InactivityService.instance.stop();
+  }
+
+  @override
+  void dispose() {
+    _stopSessionWatch();
     super.dispose();
   }
 
@@ -225,6 +236,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     InactivityService.instance.start(onTimeout: _signOutForInactivity);
 
     _sessionRevalidationTimer?.cancel();
+    // Never keep an old operator’s tabs, dialogs or private documents on
+    // screen if another browser tab changes the Firebase identity.
+    final operatorUid = widget.userController.user?.uid;
+    _sessionChanges = widget.authController.sessionUids.listen((uid) {
+      if (!mounted || _leaving || (uid != null && uid == operatorUid)) return;
+      _stopSessionWatch();
+      setState(() => _isAuthorizing = true);
+      Get.offAllNamed(AppRoutes.adminLogin);
+    });
+    _operatorAccess = widget.userController.watchOperatorAccess().listen(
+      (allowed) {
+        if (!allowed && mounted) unawaited(_revalidateSessionInBackground());
+      },
+      onError: (Object error) {
+        if (mounted) unawaited(_revalidateSessionInBackground());
+      },
+    );
     _sessionRevalidationTimer = Timer.periodic(
       _sessionRevalidationInterval,
       (_) => _revalidateSessionInBackground(),
@@ -232,22 +260,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Future<void> _revalidateSessionInBackground() async {
-    if (widget.previewMode) {
-      return;
-    }
+    if (widget.previewMode || _leaving || _checkingSession || !mounted) return;
+    _checkingSession = true;
+    final accessResult = await widget.authController
+        .validateCurrentSession(forceRefresh: true, signOutOnFailure: true)
+        .whenComplete(() => _checkingSession = false);
 
-    final accessResult = await widget.authController.validateCurrentSession(
-      forceRefresh: true,
-      signOutOnFailure: true,
-    );
-
-    if (!mounted) {
-      return;
-    }
-
+    if (!mounted || _leaving) return;
     if (!accessResult.isAuthorized) {
-      _sessionRevalidationTimer?.cancel();
-      InactivityService.instance.stop();
+      _stopSessionWatch();
       Get.snackbar(
         'Session révoquée',
         accessResult.message ??
@@ -257,8 +278,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
   }
 
+  Future<bool> _endSession() async {
+    if (_leaving) return false;
+    _leaving = true;
+    try {
+      await widget.authController.signOut();
+      if (!mounted) return false;
+      _stopSessionWatch();
+      return true;
+    } catch (_) {
+      if (!mounted) return false;
+      _leaving = false;
+      Get.snackbar(
+        'Déconnexion interrompue',
+        'Vérifiez votre connexion puis réessayez.',
+      );
+      await _revalidateSessionInBackground();
+      return false;
+    }
+  }
+
   Future<void> _signOutForInactivity() async {
-    await widget.authController.signOut();
+    if (!await _endSession()) return;
     Get.snackbar(
       'Déconnexion automatique',
       'Vous avez été déconnecté après 15 minutes d’inactivité.',
@@ -267,9 +308,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Future<void> _signOut() async {
-    InactivityService.instance.stop();
-    await widget.authController.signOut();
-    Get.offAllNamed(AppRoutes.adminLogin);
+    if (await _endSession()) Get.offAllNamed(AppRoutes.adminLogin);
   }
 
   Widget _buildNavTile({

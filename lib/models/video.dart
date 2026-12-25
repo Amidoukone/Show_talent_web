@@ -200,6 +200,11 @@ class Video {
     this.visibility = '',
     this.isPublic = false,
     this.optimized = false,
+    this.uploadPolicyVersion = 1,
+    this.finalizedAt,
+    this.publicFeedVisible,
+    this.uploadFileSizeBytes,
+    this.mediaDurationSeconds,
     this.sources = const [],
     this.playback,
     this.resolvedUrl,
@@ -237,6 +242,21 @@ class Video {
   String visibility;
   bool isPublic;
   bool optimized;
+  final int uploadPolicyVersion;
+  final DateTime? finalizedAt;
+  final bool? publicFeedVisible;
+  final int? uploadFileSizeBytes;
+  final double? mediaDurationSeconds;
+
+  bool get awaitingFinalization =>
+      uploadPolicyVersion >= 2 && finalizedAt == null;
+  bool get readyForReview =>
+      optimized && !awaitingFinalization && !optimizationFailed;
+  String get mediaSummary => [
+    if (uploadFileSizeBytes != null)
+      '${(uploadFileSizeBytes! / 1048576).toStringAsFixed(1)} Mo',
+    if (mediaDurationSeconds != null) '${mediaDurationSeconds!.round()} s',
+  ].join(' · ');
   List<VideoSource> sources;
   VideoPlaybackContract? playback;
   String? resolvedUrl;
@@ -336,6 +356,16 @@ class Video {
       visibility: readString(map['visibility']),
       isPublic: map['isPublic'] == true,
       optimized: map['optimized'] == true,
+      uploadPolicyVersion:
+          int.tryParse(readString(map['uploadPolicyVersion'])) ?? 1,
+      finalizedAt: _parseNullableDate(map['finalizedAt']),
+      publicFeedVisible: map.containsKey('publicFeedVisible')
+          ? map['publicFeedVisible'] == true
+          : null,
+      uploadFileSizeBytes: int.tryParse(readString(map['uploadFileSizeBytes'])),
+      mediaDurationSeconds: double.tryParse(
+        readString(map['mediaDurationSeconds']),
+      ),
       sources: mergedSources,
       playback: playback,
       createdAt: _parseNullableDate(map['createdAt']),
@@ -375,6 +405,13 @@ class Video {
       'visibility': visibility,
       'isPublic': isPublic,
       'optimized': optimized,
+      if (uploadPolicyVersion >= 2) 'uploadPolicyVersion': uploadPolicyVersion,
+      if (finalizedAt != null) 'finalizedAt': Timestamp.fromDate(finalizedAt!),
+      if (publicFeedVisible != null) 'publicFeedVisible': publicFeedVisible,
+      if (uploadFileSizeBytes != null)
+        'uploadFileSizeBytes': uploadFileSizeBytes,
+      if (mediaDurationSeconds != null)
+        'mediaDurationSeconds': mediaDurationSeconds,
       'sources': sources.map((source) => source.toMap()).toList(),
       if (playback != null) 'playback': playback!.toMap(),
       if (playerUid.isNotEmpty) 'playerUid': playerUid,
@@ -470,12 +507,24 @@ class Video {
 
   bool get isRejected => normalizedModerationStatus == 'rejected';
 
-  bool get isApprovedPublic {
-    return status.trim().toLowerCase() == 'ready' &&
-        (normalizedModerationStatus == 'approved' ||
-            visibility.trim().toLowerCase() == 'public' ||
-            isPublic);
-  }
+  bool get isApproved =>
+      status.trim().toLowerCase() == 'ready' &&
+      normalizedModerationStatus == 'approved' &&
+      (uploadPolicyVersion < 2 || readyForReview);
+
+  bool get isApprovedPublic =>
+      isApproved &&
+      (publicFeedVisible ??
+          (uploadPolicyVersion < 2 &&
+              (normalizedModerationStatus == 'approved' ||
+                  visibility == 'public' ||
+                  isPublic)));
+
+  String get audienceLabel => isApprovedPublic
+      ? 'Visible'
+      : isApproved
+      ? 'Diffusion restreinte'
+      : 'Non publique';
 
   /// Si la vidéo a été déposée par un club sur un de ses joueurs.
   bool get isClubUpload => playerUid.isNotEmpty && playerUid != uid;

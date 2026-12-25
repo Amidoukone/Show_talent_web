@@ -140,6 +140,9 @@ class _ContractProofReviewWidgetState extends State<ContractProofReviewWidget> {
   /// pas de fichier lisible (`failed-precondition`), et une référence qui n'est
   /// pas une adresse `gs://` ne désigne rien que ce portail puisse ouvrir.
   String? _verdictBlockedReason(AppUser user) {
+    if (!user.isPlayer || user.accountUnavailable || !user.estActif) {
+      return 'Seul un compte joueur actif peut recevoir une décision.';
+    }
     final proof = user.contractStatusProof;
     if (!proof.hasFile) {
       return 'Cette pièce ne porte aucun fichier : il n’y a rien à examiner.';

@@ -430,6 +430,21 @@ void main() {
         await tester.ensureVisible(overflowMenu);
         await tester.tap(overflowMenu);
         await tester.pumpAndSettle();
+        expect(find.text('Retirer les autorisations parentales'), findsNothing);
+        expect(find.text('Renvoyer l’invitation'), findsNothing);
+        expect(find.text('Changer le rôle'), findsNothing);
+        await tester.tapAt(const Offset(1, 1));
+        await tester.pumpAndSettle();
+
+        userController.seededUsers[0] = AppUser.fromMap({
+          ...minor.toMap(),
+          'minorProfileApproved': true,
+        });
+        await tester.pumpAndSettle();
+        expect(tester.widget<IconButton>(lockButton).onPressed, isNotNull);
+        await tester.tap(overflowMenu);
+        await tester.pumpAndSettle();
+        expect(find.text('Renvoyer l’invitation'), findsNothing);
         await tester.tap(find.text('Retirer les autorisations parentales'));
         await tester.pumpAndSettle();
 

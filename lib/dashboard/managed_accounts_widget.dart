@@ -47,6 +47,7 @@ class _ManagedAccountsWidgetState extends State<ManagedAccountsWidget> {
   DateTime? _birthDate;
   bool _guardianConsentReceived = false;
   bool _guardianMediaAllowed = false;
+  bool _publicVideosAllowed = false;
   bool _isSubmitting = false;
   String? _errorMessage;
   ManagedAccountProvisionResult? _lastResult;
@@ -98,6 +99,7 @@ class _ManagedAccountsWidgetState extends State<ManagedAccountsWidget> {
       'method': _guardianConsentMethod,
       'evidenceReference': _guardianEvidenceController.text.trim(),
       'mediaAllowed': _guardianMediaAllowed,
+      'publicVideosAllowed': _guardianMediaAllowed && _publicVideosAllowed,
       'confirmed': true,
     };
   }
@@ -151,11 +153,12 @@ class _ManagedAccountsWidgetState extends State<ManagedAccountsWidget> {
       return;
     }
 
-    final grantedClaims = await _userController.refreshAdminClaims(
+    final access = await _userController.evaluateAdminAccess(
       firebaseUser: firebaseUser,
       forceRefresh: true,
     );
-    if (grantedClaims.isEmpty) {
+    if (!mounted) return;
+    if (!access.isAuthorized) {
       setState(() {
         _errorMessage =
             "Votre session ne dispose pas des droits nécessaires pour provisionner un compte.";
@@ -195,6 +198,7 @@ class _ManagedAccountsWidgetState extends State<ManagedAccountsWidget> {
         _guardianConsentMethod = 'oral_confirmation';
         _guardianConsentReceived = false;
         _guardianMediaAllowed = false;
+        _publicVideosAllowed = false;
       });
 
       showAdminFeedback(
@@ -358,6 +362,7 @@ class _ManagedAccountsWidgetState extends State<ManagedAccountsWidget> {
           _guardianConsentReceived = value ?? false;
           if (!_guardianConsentReceived) {
             _guardianMediaAllowed = false;
+            _publicVideosAllowed = false;
           }
         }),
       ),
@@ -434,8 +439,21 @@ class _ManagedAccountsWidgetState extends State<ManagedAccountsWidget> {
             'la fiche ; les vidéos restent soumises à modération.',
             style: AdminType.body,
           ),
-          onChanged: (value) =>
-              setState(() => _guardianMediaAllowed = value ?? false),
+          onChanged: (value) => setState(() {
+            _guardianMediaAllowed = value ?? false;
+            if (!_guardianMediaAllowed) _publicVideosAllowed = false;
+          }),
+        ),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          value: _publicVideosAllowed,
+          title: const Text('Accord distinct de diffusion publique des vidéos'),
+          subtitle: const Text(
+            'Le parent ou tuteur autorise explicitement la diffusion des vidéos validées, existantes et futures, dans le fil public et par lien, même sans connexion. La fiche reste réservée aux recruteurs et clubs vérifiés.',
+          ),
+          onChanged: _guardianMediaAllowed
+              ? (value) => setState(() => _publicVideosAllowed = value ?? false)
+              : null,
         ),
       ],
     ];

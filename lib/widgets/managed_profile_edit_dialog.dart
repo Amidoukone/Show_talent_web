@@ -69,7 +69,12 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
   String _guardianConsentMethod = 'oral_confirmation';
   bool _guardianConsentConfirmed = false;
   bool _guardianMediaAllowed = false;
-  late final AdminDocumentService _documentService;
+  bool _publicVideosAllowed = false;
+  late final AdminDocumentService _documentService =
+      widget.documentService ??
+      (AppEnvironmentConfig.visualQaMode
+          ? AdminDocumentService.visualQa()
+          : AdminDocumentService());
 
   /// Preuves déjà déposées, `null` tant que la lecture n'a pas répondu.
   List<AdminStoredDocument>? _guardianEvidenceDocuments;
@@ -107,11 +112,6 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
     // `FirebaseStorage.instance`, indisponible dans les tests qui n'ont
     // jamais eu de raison de s'en soucier jusqu'ici.
     if (_requiresGuardianConsent) {
-      _documentService =
-          widget.documentService ??
-          (AppEnvironmentConfig.visualQaMode
-              ? AdminDocumentService.visualQa()
-              : AdminDocumentService());
       _loadGuardianEvidence();
     }
   }
@@ -156,9 +156,12 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
     return isMinorPlayer(date);
   }
 
+  bool _renewConsent = false;
+
   bool get _requiresGuardianConsent =>
       _isMinor &&
-      (!_user.isMinorProfile ||
+      (_renewConsent ||
+          !_user.isMinorProfile ||
           !_user.minorProfileApproved ||
           !_isSameDay(_birthDate, _user.birthDate));
 
@@ -168,6 +171,7 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
     'method': _guardianConsentMethod,
     'evidenceReference': _guardianEvidenceController.text.trim(),
     'mediaAllowed': _guardianMediaAllowed,
+    'publicVideosAllowed': _guardianMediaAllowed && _publicVideosAllowed,
     'confirmed': _guardianConsentConfirmed,
   };
 
@@ -501,7 +505,9 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
       }
       final changed =
           widget.contactLoaded && !_isSameDay(date, _user.birthDate);
-      if (changed && age < kAdultAge && !_hasValidGuardianConsent()) {
+      if ((changed || _renewConsent) &&
+          age < kAdultAge &&
+          !_hasValidGuardianConsent()) {
         showAdminFeedback(
           title: 'Accord parental requis',
           message:
@@ -609,6 +615,10 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
                       style: AdminType.caption,
                     ),
                     if (_requiresGuardianConsent) ...[
+                      if (_renewConsent)
+                        const Text(
+                          'Recueillez à nouveau les accords. Une case décochée retire cette autorisation. Retirer l’accord média entraîne la suppression des médias du mineur.',
+                        ),
                       TextFormField(
                         controller: _guardianNameController,
                         decoration: const InputDecoration(
@@ -672,9 +682,27 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
                         title: const Text(
                           'Le parent autorise la publication des photos, vidéos et CV sur la fiche ; les vidéos restent soumises à modération.',
                         ),
-                        onChanged: (value) => setState(
-                          () => _guardianMediaAllowed = value ?? false,
+                        onChanged: (value) => setState(() {
+                          _guardianMediaAllowed = value ?? false;
+                          if (!_guardianMediaAllowed) {
+                            _publicVideosAllowed = false;
+                          }
+                        }),
+                      ),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _publicVideosAllowed,
+                        title: const Text(
+                          'Accord distinct de diffusion publique des vidéos',
                         ),
+                        subtitle: const Text(
+                          'Le parent ou tuteur autorise explicitement la diffusion des vidéos validées, existantes et futures, dans le fil public et par lien, même sans connexion. La fiche reste réservée aux recruteurs et clubs vérifiés.',
+                        ),
+                        onChanged: _guardianMediaAllowed
+                            ? (value) => setState(
+                                () => _publicVideosAllowed = value ?? false,
+                              )
+                            : null,
                       ),
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
@@ -687,7 +715,20 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
                         ),
                       ),
                     ] else
-                      const Text('Consentement parental déjà enregistré.'),
+                      TextButton.icon(
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text(
+                          'Actualiser les autorisations parentales',
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _renewConsent = true;
+                            _guardianMediaAllowed =
+                                _user.minorMediaConsentApproved;
+                          });
+                          _loadGuardianEvidence();
+                        },
+                      ),
                   ],
                   if (_seasonHistory.isNotEmpty) ...[
                     const SizedBox(height: 16),

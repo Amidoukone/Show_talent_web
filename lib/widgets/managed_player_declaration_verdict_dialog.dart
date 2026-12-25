@@ -70,6 +70,7 @@ class _ManagedPlayerDeclarationVerdictDialogState
   String _guardianRelationship = 'parent';
   String _guardianConsentMethod = 'oral_confirmation';
   bool _guardianMediaAllowed = false;
+  bool _publicVideosAllowed = false;
   bool _guardianConsentConfirmed = false;
 
   ManagedPlayerDeclaration get _declaration => widget.declaration;
@@ -109,6 +110,7 @@ class _ManagedPlayerDeclarationVerdictDialogState
     'method': _guardianConsentMethod,
     'evidenceReference': _guardianEvidenceController.text.trim(),
     'mediaAllowed': _guardianMediaAllowed,
+    'publicVideosAllowed': _guardianMediaAllowed && _publicVideosAllowed,
     'confirmed': _guardianConsentConfirmed,
   };
 
@@ -346,8 +348,25 @@ class _ManagedPlayerDeclarationVerdictDialogState
                       'vidéos et CV sur la fiche ; les vidéos restent soumises '
                       'à modération.',
                     ),
-                    onChanged: (value) =>
-                        setState(() => _guardianMediaAllowed = value ?? false),
+                    onChanged: (value) => setState(() {
+                      _guardianMediaAllowed = value ?? false;
+                      if (!_guardianMediaAllowed) _publicVideosAllowed = false;
+                    }),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _publicVideosAllowed,
+                    title: const Text(
+                      'Accord distinct de diffusion publique des vidéos',
+                    ),
+                    subtitle: const Text(
+                      'Le parent ou tuteur autorise explicitement la diffusion des vidéos validées, existantes et futures, dans le fil public et par lien, même sans connexion. La fiche reste réservée aux recruteurs et clubs vérifiés.',
+                    ),
+                    onChanged: _guardianMediaAllowed
+                        ? (value) => setState(
+                            () => _publicVideosAllowed = value ?? false,
+                          )
+                        : null,
                   ),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,

@@ -74,7 +74,9 @@ class AppUser {
   DateTime? birthDate;
   final bool isManagedProfile;
   final bool managedPlayerArchived;
+  final bool accountErasurePending;
   final bool hasSubmittedProfile;
+  final bool profileSubmissionRequired;
   bool get awaitsClubReview => isManagedProfile && !hasSubmittedProfile;
 
   bool isMinorProfile;
@@ -88,6 +90,7 @@ class AppUser {
   /// confondre reviendrait a publier un media sur un accord qui ne le couvre
   /// pas.
   bool minorMediaConsentApproved;
+  bool minorPublicVideosApproved;
   String? country;
   String? city;
   String? region;
@@ -181,10 +184,13 @@ class AppUser {
     this.birthDate,
     this.isManagedProfile = false,
     this.managedPlayerArchived = false,
+    this.accountErasurePending = false,
     this.hasSubmittedProfile = false,
+    this.profileSubmissionRequired = false,
     this.isMinorProfile = false,
     this.minorProfileApproved = false,
     this.minorMediaConsentApproved = false,
+    this.minorPublicVideosApproved = false,
     this.country,
     this.city,
     this.region,
@@ -314,10 +320,17 @@ class AppUser {
       birthDate: _parseNullableDate(map['birthDate']),
       isManagedProfile: map['isManagedProfile'] == true,
       managedPlayerArchived: map['managedPlayerArchived'] == true,
-      hasSubmittedProfile: map['profileSubmittedAt'] != null,
-      isMinorProfile: map['isMinorProfile'] == true,
+      accountErasurePending: map['accountErasurePending'] == true,
+      hasSubmittedProfile:
+          map['profileSubmittedAt'] != null ||
+          map['hasSubmittedProfile'] == true,
+      profileSubmissionRequired: map['profileSubmissionRequired'] == true,
+      isMinorProfile:
+          map['isMinorProfile'] == true ||
+          map['minorProtectionRequired'] == true,
       minorProfileApproved: map['minorProfileApproved'] == true,
       minorMediaConsentApproved: map['minorMediaConsentApproved'] == true,
+      minorPublicVideosApproved: map['minorPublicVideosApproved'] == true,
       country: _normalizeNullableString(map['country']),
       city: _normalizeNullableString(map['city']),
       region: _normalizeNullableString(map['region']),
@@ -442,6 +455,9 @@ class AppUser {
   Map<String, dynamic> toMap() {
     return {
       ...toEmbeddedMap(),
+      'accountErasurePending': accountErasurePending,
+      'isManagedProfile': isManagedProfile,
+      'managedPlayerArchived': managedPlayerArchived,
       'createdByAdminUid': createdByAdminUid,
       'adminCreatedAt': adminCreatedAt != null
           ? Timestamp.fromDate(adminCreatedAt!)
@@ -496,6 +512,9 @@ class AppUser {
       'isMinorProfile': isMinorProfile,
       'minorProfileApproved': minorProfileApproved,
       'minorMediaConsentApproved': minorMediaConsentApproved,
+      'minorPublicVideosApproved': minorPublicVideosApproved,
+      'hasSubmittedProfile': hasSubmittedProfile,
+      'profileSubmissionRequired': profileSubmissionRequired,
       'country': country,
       'city': city,
       'region': region,
@@ -553,7 +572,24 @@ class AppUser {
   bool get isCoach => role == 'coach';
   bool get isFan => role == 'fan';
 
-  bool get isEffectivelyActiveAccount => !authDisabled && emailVerified;
+  bool get accountUnavailable =>
+      authDisabled || managedPlayerArchived || accountErasurePending;
+  bool get hasActiveOperatorProfile =>
+      role == 'admin' && !accountUnavailable && estActif && !isManagedProfile;
+  bool get isEffectivelyActiveAccount =>
+      !accountUnavailable && estActif && emailVerified;
+  bool get canManageLogin =>
+      !isAdminPortalOnly &&
+      !isManagedProfile &&
+      !managedPlayerArchived &&
+      !accountErasurePending;
+  bool get canReceiveInvitation =>
+      canManageLogin && !authDisabled && !awaitsGuardianConsent;
+  bool get canChangeBusinessRole =>
+      canManageLogin &&
+      !isMinorProfile &&
+      uid != 'adfoot-support' &&
+      (createdByAdmin || isManagedAccountRole(role));
 
   /// Une fiche mineure qui attend l'accord d'un representant legal.
   ///
@@ -612,12 +648,19 @@ class AppUser {
 
   bool get isAdminPortalOnly => isAdminPortalOnlyRole(role);
   bool get hasManagedAccountRole => isManagedAccountRole(role);
-  bool get canPublishOpportunities => isOpportunityPublisherRole(role);
+  bool get canPublishOpportunities =>
+      !accountUnavailable &&
+      estActif &&
+      !isManagedProfile &&
+      isOpportunityPublisherRole(role);
 
   bool get canAppearInMessagingDirectory {
     return uid.trim().isNotEmpty &&
         nom.trim().isNotEmpty &&
-        !authDisabled &&
+        !accountUnavailable &&
+        estActif &&
+        !isManagedProfile &&
+        !isMinorProfile &&
         !isAdminPortalOnlyRole(role);
   }
 

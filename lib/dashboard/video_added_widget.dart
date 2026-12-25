@@ -116,7 +116,7 @@ class _VideoAddedWidgetState extends State<VideoAddedWidget> {
         color: _statusColor(video),
       ),
       AdminVideoMetaItem(
-        label: video.isApprovedPublic ? 'Visible' : 'Non publique',
+        label: video.audienceLabel,
         icon: video.isApprovedPublic
             ? Icons.public_rounded
             : Icons.lock_outline_rounded,

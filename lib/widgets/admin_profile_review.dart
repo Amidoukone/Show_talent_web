@@ -225,6 +225,10 @@ class ProfileReviewContent extends StatelessWidget {
         label: 'Publication de médias autorisée',
         value: user.minorMediaConsentApproved,
       ),
+      _ProfileReviewItem.boolean(
+        label: 'Diffusion publique des vidéos autorisée',
+        value: user.minorPublicVideosApproved,
+      ),
       if (user.awaitsGuardianConsent)
         _ProfileReviewItem(
           label: 'Ce qui bloque',
@@ -341,6 +345,13 @@ class ProfileReviewContent extends StatelessWidget {
     final declared = user.football.contractStatus;
     final declaredEnd = user.football.contractEndDate;
     final published = proof.publishedStatusFor(user.football);
+    final eligible =
+        published != null &&
+        user.profilePublic &&
+        user.estActif &&
+        !user.accountUnavailable &&
+        !user.managedPlayerArchived &&
+        !user.awaitsClubReview;
 
     return [
       _ProfileReviewItem(
@@ -376,10 +387,32 @@ class ProfileReviewContent extends StatelessWidget {
           label: 'Motif de l’examen',
           value: proof.reviewNote!,
         ),
-      _ProfileReviewItem.boolean(
-        label: 'Statut affiché sur la fiche publique',
-        value: published != null,
-      ),
+      if (proof.isPending)
+        _ProfileReviewItem(
+          label: 'Statut affiché sur la fiche publique',
+          value: 'En attente de votre examen du justificatif',
+        )
+      else if (user.isMinorProfile)
+        _ProfileReviewItem(
+          label: 'Statut affiché sur la fiche publique',
+          value: eligible && user.minorProfileApproved
+              ? 'Oui, uniquement pour les recruteurs et clubs vérifiés'
+              : 'Non',
+        )
+      else
+        _ProfileReviewItem.boolean(
+          label: 'Statut affiché sur la fiche publique',
+          value:
+              eligible &&
+              !const [
+                'rejected',
+                'pending',
+              ].contains(user.profileVerificationStatus) &&
+              (user.profileVerified ||
+                  user.profileVerificationStatus == 'verified' ||
+                  (!user.profileSubmissionRequired &&
+                      user.hasSubmittedProfile)),
+        ),
       if (proof.isApprovedButSupersededFor(user.football))
         _ProfileReviewItem(
           label: 'Pourquoi rien n’est publié',

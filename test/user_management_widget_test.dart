@@ -3,10 +3,111 @@ import 'package:get/get.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:show_talent/dashboard/user_management_widget.dart';
 import 'package:show_talent/services/managed_account_service.dart';
+import 'package:show_talent/models/contract_status_proof.dart';
+import 'package:show_talent/models/user.dart';
+import 'package:show_talent/services/admin_document_service.dart';
 
 import 'test_support/admin_test_helpers.dart';
 
+class _ProofService extends AdminDocumentService {
+  _ProofService() : super.visualQa();
+  Object? opened;
+  @override
+  Future<AdminDocumentLink> resolve(Object? rawReference) async {
+    opened = rawReference;
+    return const AdminDocumentLink.failure(
+      message: 'Document indisponible en test.',
+    );
+  }
+}
+
 void main() {
+  test('la fiche conserve les droits et les restrictions de la liste', () {
+    AppUser read(Map<String, dynamic> state) => AppUser.fromMap(
+      AppUser.fromMap({
+        'uid': 'business',
+        'nom': 'Test',
+        'estActif': true,
+        'role': 'joueur',
+        'createdByAdmin': true,
+        'emailVerified': true,
+        ...state,
+      }).toMap(),
+    );
+    expect(read({}).canReceiveInvitation, isTrue);
+    expect(read({}).canAppearInMessagingDirectory, isTrue);
+    expect(
+      read({'minorProtectionRequired': true}).canAppearInMessagingDirectory,
+      isFalse,
+    );
+    final waiting = read({'isMinorProfile': true});
+    expect(waiting.canReceiveInvitation, isFalse);
+    expect(waiting.canChangeBusinessRole, isFalse);
+    expect(
+      read({
+        'isMinorProfile': true,
+        'minorProfileApproved': true,
+      }).canReceiveInvitation,
+      isTrue,
+    );
+    expect(read({'authDisabled': true}).canReceiveInvitation, isFalse);
+    for (final state in [
+      {'accountErasurePending': true},
+      {'managedPlayerArchived': true},
+      {'isManagedProfile': true},
+      {'role': 'admin'},
+    ]) {
+      final account = read(state);
+      expect(account.canReceiveInvitation, isFalse);
+      expect(account.canManageLogin, isFalse);
+      expect(account.canAppearInMessagingDirectory, isFalse);
+      expect(account.canChangeBusinessRole, isFalse);
+    }
+  });
+  testWidgets(
+    'la fiche ouvre le justificatif en attente du joueur sélectionné',
+    (tester) async {
+      addTearDown(Get.reset);
+      const url = 'gs://demo/identityDocuments/p/contractProofs/contract_1.pdf';
+      final player =
+          buildTestUser(
+              uid: 'p',
+              nom: 'Test Player',
+              email: 'test@example.invalid',
+              role: 'joueur',
+              createdByAdmin: true,
+            )
+            ..contractStatusProof = const ContractStatusProof(
+              submitted: true,
+              status: 'pending',
+              fileUrl: url,
+            );
+      final service = _ProofService();
+      await pumpAdminTestApp(
+        tester,
+        UserManagementWidget(
+          selectedRole: 'Tous',
+          userController: TestUserController(users: [player]),
+          managedAccountService: ManagedAccountService(
+            callableExecutor: (_, _) async => {'success': true},
+          ),
+          documentService: service,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final open = find.byTooltip('Ouvrir la fiche');
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      final review = find.text('Examiner le justificatif');
+      await tester.ensureVisible(review);
+      await tester.tap(review);
+      await tester.pump();
+      expect(service.opened, url);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    },
+  );
   testWidgets('un échec du relais laisse le lien disponible dans le dialogue', (
     tester,
   ) async {
@@ -136,7 +237,9 @@ void main() {
           userController: controller,
           managedAccountService: ManagedAccountService(
             callableExecutor: (_, _) async {
-              fail('aucun callable ne doit être appelé : les boutons sont désarmés');
+              fail(
+                'aucun callable ne doit être appelé : les boutons sont désarmés',
+              );
             },
           ),
         ),

@@ -39,7 +39,7 @@ _VideoReviewState _reviewStateOf(Video video) {
   // avec un dépôt qui optimise simplement encore afficherait « optimisation
   // en cours » indéfiniment sur une ligne que personne ne traitera jamais.
   if (video.optimizationFailed) return _VideoReviewState.optimizationFailed;
-  if (!video.optimized) return _VideoReviewState.optimizing;
+  if (!video.readyForReview) return _VideoReviewState.optimizing;
   if (video.playerRefusedPublication) {
     return _VideoReviewState.refusedByPlayer;
   }
@@ -138,7 +138,7 @@ class _VideoReviewWidgetState extends State<VideoReviewWidget> {
         // `_approvalBlockedReason`.
         return 'Dépôt échoué';
       case _VideoReviewState.optimizing:
-        return 'Optimisation';
+        return video.awaitingFinalization ? 'Envoi en cours' : 'Optimisation';
       case _VideoReviewState.refusedByPlayer:
         return 'Refus du joueur';
       case _VideoReviewState.awaitingPlayerConsent:
@@ -205,7 +205,9 @@ class _VideoReviewWidgetState extends State<VideoReviewWidget> {
             'jamais tout seul : retirez-le, ou invitez son auteur à '
             'redéposer.';
       case _VideoReviewState.optimizing:
-        return 'Attendez la fin de l’optimisation avant de publier.';
+        return video.awaitingFinalization
+            ? 'Le dépôt doit être finalisé avant la publication.'
+            : 'Attendez la fin de l’optimisation avant de publier.';
       case _VideoReviewState.refusedByPlayer:
         return 'Le joueur montré a refusé la publication : cette vidéo ne '
             'sera pas publiée.';
@@ -356,7 +358,7 @@ class _VideoReviewWidgetState extends State<VideoReviewWidget> {
       showAdminFeedback(
         title: video.approvalBlockedByPlayerConsent
             ? 'Accord du joueur requis'
-            : 'Optimisation en cours',
+            : _statusLabel(video),
         message: blocked,
         tone: AdminBannerTone.warning,
         position: SnackPosition.BOTTOM,
@@ -533,6 +535,11 @@ class _VideoReviewWidgetState extends State<VideoReviewWidget> {
           label: 'Joueur montré',
           value: Text(_subjectLabel(video)),
         ),
+        if (video.mediaSummary.isNotEmpty)
+          AdminDataCardField(
+            label: 'Fichier reçu',
+            value: Text(video.mediaSummary),
+          ),
         if (video.isClubUpload)
           AdminDataCardField(
             label: 'Déposée par',
@@ -619,8 +626,18 @@ class _VideoReviewWidgetState extends State<VideoReviewWidget> {
       // (connexion coupée, fichier invalide) est aussi `!optimized` pour
       // toujours, mais ce n'est pas un travail serveur en cours — compté à
       // part ci-dessous, pour la même raison.
+      final transferCount = pendingVideos
+          .where(
+            (video) => video.awaitingFinalization && !video.optimizationFailed,
+          )
+          .length;
       final processingCount = pendingVideos
-          .where((video) => !video.optimized && !video.optimizationFailed)
+          .where(
+            (video) =>
+                !video.awaitingFinalization &&
+                !video.optimized &&
+                !video.optimizationFailed,
+          )
           .length;
       final failedCount = pendingVideos
           .where((video) => video.optimizationFailed)
@@ -673,6 +690,8 @@ class _VideoReviewWidgetState extends State<VideoReviewWidget> {
             value: '$readyForDecision',
             tone: readyForDecision > 0 ? AdminTheme.success : null,
           ),
+          if (transferCount > 0)
+            AdminStat(label: 'en transfert', value: '$transferCount'),
           AdminStat(label: 'en optimisation', value: '$processingCount'),
           AdminStat(
             label: 'échec d’optimisation',
@@ -759,7 +778,10 @@ class _VideoReviewWidgetState extends State<VideoReviewWidget> {
             final video = displayedVideos[index];
 
             return [
-              _buildPreview(video, dense: true),
+              Tooltip(
+                message: video.mediaSummary,
+                child: _buildPreview(video, dense: true),
+              ),
               _buildTitleCell(video),
               video.isClubUpload
                   ? AdminCellIdentity(
@@ -860,8 +882,7 @@ class _VideoRejectionReasonDialogState
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 labelText: 'Motif envoyé au joueur',
-                hintText:
-                    'Exemple : action peu visible, qualité insuffisante…',
+                hintText: 'Exemple : action peu visible, qualité insuffisante…',
                 errorText: hasReason
                     ? null
                     // This deletes the video permanently once confirmed -- a

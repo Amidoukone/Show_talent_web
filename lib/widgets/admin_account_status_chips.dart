@@ -66,13 +66,37 @@ class AdminAccountStatusChips extends StatelessWidget {
   }
 
   _StatusItem _primaryStatus(AppUser user) {
+    if (user.accountErasurePending) {
+      return const _StatusItem(
+        label: 'Suppression en cours',
+        color: AdminTheme.warning,
+      );
+    }
+    if (user.managedPlayerArchived) {
+      return const _StatusItem(
+        label: 'Fiche archivée',
+        color: AdminTheme.textMuted,
+      );
+    }
+    if (user.isManagedProfile) {
+      return const _StatusItem(
+        label: 'Sans accès personnel',
+        color: AdminTheme.textMuted,
+      );
+    }
+    if (user.awaitsGuardianConsent && user.authDisabled) {
+      return const _StatusItem(
+        label: 'Accord parental requis',
+        color: AdminTheme.warning,
+      );
+    }
     if (user.authDisabled) {
       return const _StatusItem(
         label: 'Accès suspendu',
         color: AdminTheme.warning,
       );
     }
-    if (!user.isEffectivelyActiveAccount) {
+    if (!user.isEffectivelyActiveAccount && !user.hasActiveOperatorProfile) {
       return const _StatusItem(
         label: 'Accès limité',
         color: AdminTheme.textMuted,

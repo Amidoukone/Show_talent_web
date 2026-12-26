@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../config/app_environment.dart';
 import '../controller/user_controller.dart';
 import '../models/managed_account_provision_result.dart';
 import '../services/managed_account_service.dart';
@@ -100,7 +101,8 @@ class _ManagedAccountsWidgetState extends State<ManagedAccountsWidget> {
       'method': _guardianConsentMethod,
       'evidenceReference': _guardianEvidenceController.text.trim(),
       'mediaAllowed': _guardianMediaAllowed,
-      'publicVideosAllowed': _guardianMediaAllowed && _publicVideosAllowed,
+      if (AppEnvironmentConfig.publicVideoConsentEnabled)
+        'publicVideosAllowed': _guardianMediaAllowed && _publicVideosAllowed,
       'confirmed': true,
     };
   }

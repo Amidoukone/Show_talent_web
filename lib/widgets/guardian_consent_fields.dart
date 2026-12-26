@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/app_environment.dart';
 import '../theme/admin_theme.dart';
 import '../theme/admin_type.dart';
 import 'admin_ui.dart';
@@ -114,23 +115,27 @@ class GuardianMediaChoices extends StatelessWidget {
           ),
           onChanged: (value) => onMedia(value ?? false),
         ),
-        const Divider(height: 16),
-        CheckboxListTile(
-          controlAffinity: ListTileControlAffinity.leading,
-          contentPadding: EdgeInsets.zero,
-          side: const BorderSide(color: AdminTheme.textSecondary, width: 1.5),
-          value: publicAllowed,
-          title: const Text(
-            'Accord distinct de diffusion publique des vidéos',
-            style: AdminType.bodyStrong,
+        if (AppEnvironmentConfig.publicVideoConsentEnabled) ...[
+          const Divider(height: 16),
+          CheckboxListTile(
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            side: const BorderSide(color: AdminTheme.textSecondary, width: 1.5),
+            value: publicAllowed,
+            title: const Text(
+              'Accord distinct de diffusion publique des vidéos',
+              style: AdminType.bodyStrong,
+            ),
+            subtitle: Text(
+              'Le parent ou tuteur autorise la diffusion des vidéos validées, actuelles et futures, dans le fil public et par lien, même sans connexion. La fiche reste réservée aux recruteurs et clubs vérifiés.'
+              '${mediaAllowed ? '' : '\nAutorisez d’abord les médias sur la fiche pour activer cette option.'}',
+              style: AdminType.prose,
+            ),
+            onChanged: mediaAllowed
+                ? (value) => onPublic(value ?? false)
+                : null,
           ),
-          subtitle: Text(
-            'Le parent ou tuteur autorise la diffusion des vidéos validées, actuelles et futures, dans le fil public et par lien, même sans connexion. La fiche reste réservée aux recruteurs et clubs vérifiés.'
-            '${mediaAllowed ? '' : '\nAutorisez d’abord les médias sur la fiche pour activer cette option.'}',
-            style: AdminType.prose,
-          ),
-          onChanged: mediaAllowed ? (value) => onPublic(value ?? false) : null,
-        ),
+        ],
       ],
     );
   }

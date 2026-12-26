@@ -162,7 +162,8 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
     'method': _guardianConsentMethod,
     'evidenceReference': _guardianEvidenceController.text.trim(),
     'mediaAllowed': _guardianMediaAllowed,
-    'publicVideosAllowed': _guardianMediaAllowed && _publicVideosAllowed,
+    if (AppEnvironmentConfig.publicVideoConsentEnabled)
+      'publicVideosAllowed': _guardianMediaAllowed && _publicVideosAllowed,
     'confirmed': _guardianConsentConfirmed,
   };
 

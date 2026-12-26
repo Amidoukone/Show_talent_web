@@ -23,6 +23,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:show_talent/config/app_environment.dart';
 import 'package:show_talent/models/user.dart';
 import 'package:show_talent/services/admin_document_service.dart';
 import 'package:show_talent/utils/admin_picked_file.dart';
@@ -192,6 +193,15 @@ void main() {
           CheckboxListTile,
           'Accord distinct de diffusion publique des vidéos',
         );
+        if (!AppEnvironmentConfig.publicVideoConsentEnabled) {
+          expect(option, findsNothing);
+          final media = find.widgetWithText(
+            CheckboxListTile,
+            'Photos, vidéos et CV sur la fiche',
+          );
+          expect(tester.widget<CheckboxListTile>(media).value, isTrue);
+          return;
+        }
         await tester.ensureVisible(option);
         expect(tester.widget<CheckboxListTile>(option).value, isFalse);
         await tester.tap(option);

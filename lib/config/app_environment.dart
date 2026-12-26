@@ -32,6 +32,11 @@ class AppEnvironmentConfig {
     'ADMIN_VISUAL_QA',
     defaultValue: false,
   );
+  // Activer uniquement après déploiement des fonctions de consentement
+  // et de recalcul d’audience qui traitent publicVideosAllowed.
+  static const bool publicVideoConsentEnabled = bool.fromEnvironment(
+    'PUBLIC_VIDEO_CONSENT_ENABLED',
+  );
   static const String functionsRegion = String.fromEnvironment(
     'FIREBASE_FUNCTIONS_REGION',
     defaultValue: 'europe-west1',

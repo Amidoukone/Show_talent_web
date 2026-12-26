@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/app_environment.dart';
 import '../models/managed_player_declaration.dart';
 import '../models/player_club_link.dart' show describeClubLinkFacts;
 import '../models/player_football_profile.dart';
@@ -111,7 +112,8 @@ class _ManagedPlayerDeclarationVerdictDialogState
     'method': _guardianConsentMethod,
     'evidenceReference': _guardianEvidenceController.text.trim(),
     'mediaAllowed': _guardianMediaAllowed,
-    'publicVideosAllowed': _guardianMediaAllowed && _publicVideosAllowed,
+    if (AppEnvironmentConfig.publicVideoConsentEnabled)
+      'publicVideosAllowed': _guardianMediaAllowed && _publicVideosAllowed,
     'confirmed': _guardianConsentConfirmed,
   };
 

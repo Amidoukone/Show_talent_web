@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/app_environment.dart';
 import '../models/contact_leak_report.dart';
 import '../models/membership.dart';
 import '../models/user.dart';
@@ -225,10 +226,11 @@ class ProfileReviewContent extends StatelessWidget {
         label: 'Publication de médias autorisée',
         value: user.minorMediaConsentApproved,
       ),
-      _ProfileReviewItem.boolean(
-        label: 'Diffusion publique des vidéos autorisée',
-        value: user.minorPublicVideosApproved,
-      ),
+      if (AppEnvironmentConfig.publicVideoConsentEnabled)
+        _ProfileReviewItem.boolean(
+          label: 'Diffusion publique des vidéos autorisée',
+          value: user.minorPublicVideosApproved,
+        ),
       if (user.awaitsGuardianConsent)
         _ProfileReviewItem(
           label: 'Ce qui bloque',

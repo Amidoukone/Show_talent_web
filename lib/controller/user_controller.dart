@@ -47,10 +47,8 @@ class UserController extends GetxController {
   // Plafond + "charger plus" sur la collection users elle-même (voir
   // OffreController pour le détail du choix). Tri par dateInscription :
   // vérifié, pas supposé — ce champ est requis (non optionnel) dans
-  // AppUser, posé sans condition au seul point de création d'un document
-  // utilisateur (provisionManagedAccount côté mobile, pas d'auto-inscription
-  // sur cette plateforme) et existe depuis le tout premier commit du
-  // modèle. Aucune réserve historique, contrairement à offres/événements.
+  // AppUser et renseigné à la création par le serveur, y compris lors de
+  // l’inscription publique des supporters.
   // Les coordonnées privées sont lues pour cette seule fenêtre, voir
   // _loadPrivateContacts.
   static const int _initialLoadLimit = 500;

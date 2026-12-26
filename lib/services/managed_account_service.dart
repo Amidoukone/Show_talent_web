@@ -13,6 +13,15 @@ typedef ManagedAccountCallableExecutor =
       Map<String, dynamic> payload,
     );
 
+class _UnconfirmedAccountAction extends FirebaseFunctionsException {
+  _UnconfirmedAccountAction()
+    : super(
+        code: 'failed-precondition',
+        message:
+            'Le serveur n’a pas confirmé cette opération. Actualisez le compte avant de réessayer.',
+      );
+}
+
 class ManagedAccountService {
   ManagedAccountService({
     FirebaseFunctions? functions,
@@ -39,18 +48,60 @@ class ManagedAccountService {
     String callableName, {
     required Map<String, dynamic> payload,
   }) async {
-    if (_callableExecutor != null) {
-      return _callableExecutor(callableName, payload);
+    final executor = _callableExecutor;
+    final Map<String, dynamic> result;
+    if (executor != null) {
+      result = await executor(callableName, payload);
+    } else {
+      final functions = _functions;
+      if (functions == null) {
+        throw StateError('FirebaseFunctions n’est pas configuré.');
+      }
+      final response = await functions
+          .httpsCallable(callableName)
+          .call(payload);
+      if (response.data is! Map) throw _UnconfirmedAccountAction();
+      result = Map<String, dynamic>.from(response.data as Map);
     }
 
-    final functions = _functions;
-    if (functions == null) {
-      throw StateError('FirebaseFunctions n’est pas configuré.');
+    final invitation =
+        callableName == 'provisionManagedAccount' ||
+        callableName == 'resendManagedAccountInvite';
+    // Older invitation responses returned the identity directly.
+    final legacy =
+        invitation &&
+        !result.containsKey('success') &&
+        !result.containsKey('data');
+    if ((!legacy && result['success'] != true) ||
+        (result.containsKey('data') && result['data'] is! Map)) {
+      throw _UnconfirmedAccountAction();
     }
-
-    final callable = functions.httpsCallable(callableName);
-    final response = await callable.call(payload);
-    return Map<String, dynamic>.from(response.data as Map);
+    final data = result['data'] as Map? ?? result;
+    final uid = data['uid'];
+    final expectedUid = payload['uid'];
+    if (expectedUid is String &&
+        data.containsKey('uid') &&
+        uid != expectedUid.trim()) {
+      throw _UnconfirmedAccountAction();
+    }
+    if (invitation) {
+      final email = data['email'];
+      final role = data['role'];
+      if (uid is! String ||
+          uid.trim().isEmpty ||
+          email is! String ||
+          email.trim().isEmpty ||
+          role is! String ||
+          !isAdminProvisionedRole(role) ||
+          (payload['email'] != null &&
+              email.trim().toLowerCase() !=
+                  (payload['email'] as String).toLowerCase()) ||
+          (payload['role'] != null &&
+              normalizeUserRole(role) != payload['role'])) {
+        throw _UnconfirmedAccountAction();
+      }
+    }
+    return result;
   }
 
   Future<ManagedAccountProvisionResult> provisionManagedAccount({

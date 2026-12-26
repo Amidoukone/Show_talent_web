@@ -1275,7 +1275,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
 
     return AdminDetailPanel(
       title: user.nom,
-      subtitle: user.role,
+      subtitle: user.isPublicFanSignup ? 'Supporter · Inscription publique' : user.role,
       position: index < 0 ? null : '${index + 1} / ${queue.length}',
       onPrevious: index > 0 ? () => _openDetail(queue[index - 1]) : null,
       onNext: index >= 0 && index < queue.length - 1
@@ -1357,7 +1357,7 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
       fields: [
         AdminDataCardField(
           label: 'Rôle',
-          value: Text('${user.role} · ${user.profileLevelLabel}'),
+          value: Text(user.isPublicFanSignup ? 'Supporter · Inscription publique' : '${user.role} · ${user.profileLevelLabel}'),
         ),
         AdminDataCardField(
           label: 'Confiance',
@@ -1646,7 +1646,9 @@ class _UserManagementWidgetState extends State<UserManagementWidget> {
               ),
               AdminCellIdentity(
                 title: user.role,
-                subtitle: user.createdByAdmin
+                subtitle: user.isPublicFanSignup
+                    ? 'Inscription publique'
+                    : user.createdByAdmin
                     ? 'Compte administré'
                     : user.profileLevelLabel,
               ),

@@ -1,6 +1,6 @@
-const List<String> publicSelfSignupRoles = [];
+const List<String> publicSelfSignupRoles = ['fan'];
 const String publicSignupDisabledMessage =
-    "La création de compte se fait uniquement via le super admin dans le projet administration Adfoot.";
+    "Pour ouvrir ce compte, contactez l’équipe Adfoot.";
 
 const List<String> adminProvisionedRoles = [
   'joueur',

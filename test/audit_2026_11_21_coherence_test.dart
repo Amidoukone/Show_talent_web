@@ -189,7 +189,11 @@ void main() {
         final managedService = ManagedAccountService(
           callableExecutor: (name, payload) async {
             recorded.add({'name': name, 'payload': payload});
-            return <String, dynamic>{'uid': 'p1', 'role': 'joueur'};
+            return <String, dynamic>{
+              'uid': 'p1',
+              'role': 'joueur',
+              'email': payload['email'],
+            };
           },
         );
         await managedService.provisionManagedAccount(

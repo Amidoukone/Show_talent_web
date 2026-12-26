@@ -105,8 +105,8 @@ if ($errors.Count -eq 0) {
 
     Assert-ContainsRegex `
         -Raw $rolePolicyRaw `
-        -Pattern "const List<String> publicSelfSignupRoles = \[\];" `
-        -Message "Public self-signup roles must stay disabled in admin role policy."
+        -Pattern "(?m)^const List<String> publicSelfSignupRoles\s*=\s*\['fan'\];\s*$" `
+        -Message "Only fan may be eligible for public self-signup in the shared role policy."
 
     foreach ($role in @("joueur", "fan", "club", "recruteur", "agent", "admin")) {
         Assert-ContainsRegex `

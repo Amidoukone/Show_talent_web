@@ -19,6 +19,9 @@ class AppUser {
   bool authDisabled;
   bool emailVerified;
   bool createdByAdmin;
+  final String? registrationSource;
+  bool get isPublicFanSignup =>
+      role == 'fan' && registrationSource == 'public_fan';
   String? createdByAdminUid;
   DateTime? adminCreatedAt;
   int followers;
@@ -156,6 +159,7 @@ class AppUser {
     this.authDisabled = false,
     this.emailVerified = false,
     this.createdByAdmin = false,
+    this.registrationSource,
     this.createdByAdminUid,
     this.adminCreatedAt,
     required this.followers,
@@ -270,6 +274,9 @@ class AppUser {
       authDisabled: map['authDisabled'] == true,
       emailVerified: _toBool(map['emailVerified'], false),
       createdByAdmin: map['createdByAdmin'] == true,
+      registrationSource: parseNestedCollections
+          ? _normalizeNullableString(map['registrationSource'])
+          : null,
       createdByAdminUid: _normalizeNullableString(map['createdByAdminUid']),
       adminCreatedAt: _parseNullableDate(map['adminCreatedAt']),
       followers: _parseInt(map['followers']) ?? 0,
@@ -458,6 +465,7 @@ class AppUser {
       'accountErasurePending': accountErasurePending,
       'isManagedProfile': isManagedProfile,
       'managedPlayerArchived': managedPlayerArchived,
+      if (registrationSource != null) 'registrationSource': registrationSource,
       'createdByAdminUid': createdByAdminUid,
       'adminCreatedAt': adminCreatedAt != null
           ? Timestamp.fromDate(adminCreatedAt!)

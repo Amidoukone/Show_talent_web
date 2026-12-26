@@ -24,7 +24,15 @@ Les points suivants ne doivent jamais diverger :
 
 ## Matrice des comptes
 
-Aucune creation publique metier cote mobile.
+Seuls les supporters qui déclarent avoir au moins 18 ans peuvent s’inscrire
+dans l’application lorsque `config/fan_signup` est ouvert. Les mineurs passent
+par Adfoot. Les autres rôles conservent leur parcours actuel.
+
+La liste et la fiche indiquent « Inscription publique » pour les comptes
+`fan` créés par ce parcours. Utiliser la gestion des utilisateurs pour les
+retrouver et gérer leur accès. La création sur une adresse déjà inscrite
+par ce parcours est refusée. Pour récupérer son accès, le supporter utilise
+« Mot de passe oublié » sur le mobile.
 
 Comptes provisionnes par l administration :
 
@@ -45,7 +53,7 @@ Operateurs admin :
 
 Le mobile doit refuser :
 
-- toute creation publique de compte metier
+- toute inscription publique hors du parcours supporter activé par le serveur
 - tout compte Auth sans `/users/{uid}`
 - tout compte avec `authDisabled == true`
 - tout compte reserve au portail admin
@@ -106,10 +114,7 @@ Document coherent attendu :
 
 ## Provisionnement d un compte
 
-Les comptes `joueur`, `fan`, `club`, `recruteur` et `agent` sont crees
-uniquement via :
-
-- `provisionManagedAccount`
+Le portail utilise `provisionManagedAccount` pour les invitations aux cinq rôles.
 
 Procedure :
 
@@ -192,7 +197,7 @@ Voir la sequence detaillee :
 - succes de `adminSetVideoStatus`, `adminRejectVideo`, `adminDeleteVideo`
 - succes de `adminSetContactIntakeFollowUp`, `adminDeleteContactIntake`,
   `adminDeleteContactIntakeConversation`
-- refus maintenu cote mobile pour toute creation publique de compte metier
+- vérifier les invitations et le parcours supporter ouvert puis fermé
 - refus cote serveur (callables) pour un compte avec `role: 'admin'` en
   Firestore mais sans claim admin -- le champ Firestore seul ne suffit plus,
   voir section suivante
@@ -356,6 +361,6 @@ La plateforme est exploitable si :
 
 - le backend partage reste l unique source d autorite
 - le bootstrap admin est strictement serveur/Admin SDK
-- tous les comptes metier passent uniquement par les callables admin
+- la création des comptes passe par le serveur partagé
 - le mobile public n ouvre aucun parcours de creation metier
 - le portail admin reste la seule surface legitime pour l administration

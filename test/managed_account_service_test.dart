@@ -3,6 +3,77 @@ import 'package:show_talent/services/managed_account_service.dart';
 
 void main() {
   test(
+    'account changes require a positive confirmation for the right account',
+    () async {
+      for (final response in <Map<String, dynamic>>[
+        {},
+        {'success': false},
+        {'success': 'true'},
+        {'success': true, 'data': 'malformed'},
+        {
+          'success': true,
+          'data': {'uid': 'another'},
+        },
+      ]) {
+        final service = ManagedAccountService(
+          callableExecutor: (_, _) async => response,
+        );
+        await expectLater(
+          service.enableManagedAccountAuth(uid: 'target'),
+          throwsException,
+        );
+        await expectLater(
+          service.verifyManagedAccountProfile(uid: 'target'),
+          throwsException,
+        );
+        await expectLater(
+          service.withdrawManagedMinorConsent(uid: 'target'),
+          throwsException,
+        );
+      }
+    },
+  );
+
+  test(
+    'an incomplete or mismatched invitation cannot be presented as sent',
+    () async {
+      const identity = {'uid': 'a', 'email': 'fan@example.com', 'role': 'fan'};
+      for (final response in <Map<String, dynamic>>[
+        {'success': true},
+        {'success': false, ...identity},
+        {
+          'success': true,
+          'data': {...identity, 'role': 'club'},
+        },
+        {
+          'success': true,
+          'data': {...identity, 'email': 'other@example.com'},
+        },
+      ]) {
+        final service = ManagedAccountService(
+          callableExecutor: (_, _) async => response,
+        );
+        await expectLater(
+          service.provisionManagedAccount(
+            email: 'fan@example.com',
+            nom: 'Fan',
+            role: 'fan',
+          ),
+          throwsException,
+        );
+      }
+      final service = ManagedAccountService(
+        callableExecutor: (_, _) async => {'success': true, 'data': identity},
+      );
+      await expectLater(
+        service.resendManagedAccountInvite(uid: 'b'),
+        throwsException,
+      );
+      expect((await service.resendManagedAccountInvite(uid: 'a')).uid, 'a');
+    },
+  );
+
+  test(
     'deletion preserves the server finalization status and message',
     () async {
       for (final authDeleted in [true, false]) {
@@ -119,11 +190,20 @@ void main() {
       final service = ManagedAccountService(
         callableExecutor: (callableName, payload) async {
           calls.add({'callableName': callableName, 'payload': payload});
-          return <String, dynamic>{'success': true};
+          return {
+            'success': true,
+            'data': {
+              'uid': 'pending-minor',
+              'email': payload['email'],
+              'role': payload['role'],
+              'inviteEmailSent': false,
+              'inviteEmailReason': 'guardian_consent_pending',
+            },
+          };
         },
       );
 
-      await service.provisionManagedAccount(
+      final result = await service.provisionManagedAccount(
         email: 'pending-minor@example.com',
         nom: 'Joueur en attente',
         role: 'joueur',
@@ -131,6 +211,8 @@ void main() {
       );
 
       expect(calls.single['payload']['guardianConsent'], isNull);
+      expect(result.hasPasswordSetupLink, isFalse);
+      expect(result.inviteEmailStatusMessage, contains('accord parental'));
     },
   );
 

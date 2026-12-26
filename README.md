@@ -71,9 +71,15 @@ dans Firebase/Google Cloud et purgez l historique du depot avant de pousser.
 
 ## Roles
 
-Creation publique :
+Seuls les supporters qui déclarent avoir au moins 18 ans peuvent s’inscrire
+dans l’application lorsque `config/fan_signup` est ouvert. Les mineurs passent
+par Adfoot. Les autres rôles conservent leur parcours actuel.
 
-- aucune creation publique metier cote mobile
+La liste et la fiche indiquent « Inscription publique » pour les comptes
+`fan` créés par ce parcours. Utiliser la gestion des utilisateurs pour les
+retrouver et gérer leur accès. La création sur une adresse déjà inscrite
+par ce parcours est refusée. Pour récupérer son accès, le supporter utilise
+« Mot de passe oublié » sur le mobile.
 
 Roles metier provisionnes par l administration :
 
@@ -100,7 +106,7 @@ champ Firestore `role`.
 
 L application mobile publique :
 
-- n ouvre plus aucun parcours de creation publique pour les comptes metier
+- réserve l’inscription publique aux supporters majeurs lorsque le service est ouvert
 - refuse la connexion si `/users/{uid}` est absent
 - refuse la connexion si `authDisabled == true`
 - refuse les comptes reserves au portail admin
@@ -321,8 +327,8 @@ Le document Firestore admin attendu :
 
 ## Comptes provisionnes
 
-Les comptes `joueur`, `fan`, `club`, `recruteur` et `agent` sont provisionnes
-uniquement via `provisionManagedAccount`.
+Le portail utilise `provisionManagedAccount` pour ses invitations. Le parcours
+supporter utilise `requestFanSignup` puis `completeFanSignup` sur le mobile.
 
 Le portail admin recupere :
 

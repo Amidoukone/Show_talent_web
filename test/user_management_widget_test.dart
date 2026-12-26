@@ -22,6 +22,43 @@ class _ProofService extends AdminDocumentService {
 }
 
 void main() {
+  testWidgets(
+    'la fiche conserve l’origine publique du supporter sans proposer une invitation',
+    (tester) async {
+      addTearDown(Get.reset);
+      final fan = AppUser.fromMap({
+        'uid': 'fan-signup',
+        'role': 'fan',
+        'nom': 'Supporter Test',
+        'emailVerified': true,
+        'estActif': true,
+        'registrationSource': 'public_fan',
+      });
+      await pumpAdminTestApp(
+        tester,
+        UserManagementWidget(
+          selectedRole: 'Tous',
+          userController: TestUserController(users: [fan]),
+          managedAccountService: ManagedAccountService(
+            callableExecutor: (_, _) async => {'success': true},
+          ),
+          documentService: _ProofService(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Inscription publique'), findsOneWidget);
+      final open = find.byTooltip('Ouvrir la fiche');
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Supporter · Inscription publique'),
+        findsOneWidget,
+      );
+      expect(find.text('Renvoyer l’invitation'), findsNothing);
+      expect(find.text('Droits'), findsNothing);
+    },
+  );
   test('la fiche conserve les droits et les restrictions de la liste', () {
     AppUser read(Map<String, dynamic> state) => AppUser.fromMap(
       AppUser.fromMap({

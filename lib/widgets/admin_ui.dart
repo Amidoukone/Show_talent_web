@@ -9,6 +9,19 @@ import '../theme/admin_type.dart';
 /// `admin_detail_panel.dart` ; la coquille de page dans `admin_page.dart`.
 enum AdminBannerTone { neutral, success, warning, danger, info }
 
+/// Les libellés restent lisibles au-dessus de la saisie, y compris avec
+/// la densité compacte sur ordinateur.
+InputDecoration adminFormDecoration({String? label, String? hint}) {
+  return InputDecoration(
+    labelText: label,
+    hintText: hint,
+    floatingLabelBehavior: FloatingLabelBehavior.always,
+    floatingLabelStyle: AdminType.floatingLabel,
+    contentPadding: const EdgeInsets.all(AdminTheme.space4),
+    fillColor: AdminTheme.surface,
+  );
+}
+
 extension AdminBannerToneColors on AdminBannerTone {
   Color get color {
     switch (this) {

@@ -7,6 +7,7 @@ import '../models/user.dart';
 import '../theme/admin_theme.dart';
 import '../theme/admin_type.dart';
 import '../utils/admin_date_format.dart';
+import 'guardian_consent_fields.dart';
 
 /// Ce que l'opérateur a décidé sur une déclaration de joueur géré.
 class ManagedPlayerDeclarationVerdict {
@@ -178,6 +179,8 @@ class _ManagedPlayerDeclarationVerdictDialogState
     final requires = _requiresGuardianConsent;
 
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
+      titleTextStyle: Theme.of(context).textTheme.titleLarge,
       title: Text(
         'Examen de la déclaration'
         '${_declaration.managedPlayerNom == null ? '' : ' - ${_declaration.managedPlayerNom}'}',
@@ -276,104 +279,46 @@ class _ManagedPlayerDeclarationVerdictDialogState
                     style: AdminType.labelStrong,
                   ),
                   const SizedBox(height: AdminTheme.space1),
-                  _caption(
-                    'Ce joueur est mineur et n’a encore aucun accord '
-                    'approuvé. La structure est tenue par son accord signé '
-                    'd’avoir recueilli celui des parents — ce que vous '
-                    'consignez ici, ce n’est pas une case que la structure '
-                    'aurait cochée elle-même.',
+                  const Text(
+                    'Vérifiez auprès de la structure qu’elle a recueilli l’accord du parent ou du tuteur. Consignez uniquement les autorisations confirmées.',
+                    style: AdminType.prose,
                   ),
-                  const SizedBox(height: AdminTheme.space3),
-                  TextField(
-                    controller: _guardianNameController,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Nom du représentant légal',
-                    ),
+                  const SizedBox(height: 20),
+                  GuardianConsentFields(
+                    name: _guardianNameController,
+                    note: _guardianEvidenceController,
+                    relationship: _guardianRelationship,
+                    method: _guardianConsentMethod,
+                    onRelationship: (value) =>
+                        setState(() => _guardianRelationship = value),
+                    onMethod: (value) =>
+                        setState(() => _guardianConsentMethod = value),
+                    onName: (_) => setState(() {}),
                   ),
-                  const SizedBox(height: AdminTheme.space3),
-                  DropdownButtonFormField<String>(
-                    initialValue: _guardianRelationship,
-                    decoration: const InputDecoration(
-                      labelText: 'Lien avec le joueur',
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 'parent', child: Text('Parent')),
-                      DropdownMenuItem(
-                        value: 'legal_guardian',
-                        child: Text('Tuteur légal'),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() => _guardianRelationship = value);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: AdminTheme.space3),
-                  DropdownButtonFormField<String>(
-                    initialValue: _guardianConsentMethod,
-                    decoration: const InputDecoration(
-                      labelText: 'Mode de consentement vérifié',
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'oral_confirmation',
-                        child: Text('Accord oral / téléphone'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'written_confirmation',
-                        child: Text('Accord écrit'),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() => _guardianConsentMethod = value);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: AdminTheme.space3),
-                  TextField(
-                    controller: _guardianEvidenceController,
-                    decoration: const InputDecoration(
-                      labelText: 'Référence ou note de suivi (facultatif)',
-                    ),
-                  ),
-                  const SizedBox(height: AdminTheme.space2),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: _guardianMediaAllowed,
-                    title: const Text(
-                      'Le représentant autorise la publication des photos, '
-                      'vidéos et CV sur la fiche ; les vidéos restent soumises '
-                      'à modération.',
-                    ),
-                    onChanged: (value) => setState(() {
-                      _guardianMediaAllowed = value ?? false;
-                      if (!_guardianMediaAllowed) _publicVideosAllowed = false;
+                  const SizedBox(height: 12),
+                  GuardianMediaChoices(
+                    mediaAllowed: _guardianMediaAllowed,
+                    publicAllowed: _publicVideosAllowed,
+                    onMedia: (value) => setState(() {
+                      _guardianMediaAllowed = value;
+                      if (!value) _publicVideosAllowed = false;
                     }),
+                    onPublic: (value) =>
+                        setState(() => _publicVideosAllowed = value),
                   ),
+                  const Divider(height: 16),
                   CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: _publicVideosAllowed,
-                    title: const Text(
-                      'Accord distinct de diffusion publique des vidéos',
+                    controlAffinity: ListTileControlAffinity.leading,
+                    side: const BorderSide(
+                      color: AdminTheme.textSecondary,
+                      width: 1.5,
                     ),
-                    subtitle: const Text(
-                      'Le parent ou tuteur autorise explicitement la diffusion des vidéos validées, existantes et futures, dans le fil public et par lien, même sans connexion. La fiche reste réservée aux recruteurs et clubs vérifiés.',
-                    ),
-                    onChanged: _guardianMediaAllowed
-                        ? (value) => setState(
-                            () => _publicVideosAllowed = value ?? false,
-                          )
-                        : null,
-                  ),
-                  CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: _guardianConsentConfirmed,
                     title: const Text(
                       'J’atteste avoir vérifié auprès de la structure '
                       'l’accord du représentant légal, et je le consigne ici.',
+                      style: AdminType.bodyStrong,
                     ),
                     onChanged: (value) => setState(
                       () => _guardianConsentConfirmed = value ?? false,

@@ -8,19 +8,19 @@ import '../models/user.dart';
 import '../services/admin_document_service.dart';
 import '../theme/admin_theme.dart';
 import '../theme/admin_type.dart';
-import '../utils/admin_date_format.dart';
-import '../utils/admin_file_picker.dart';
 import '../utils/player_age.dart';
 import '../utils/season_record_label.dart';
-import 'admin_document_preview.dart';
+import 'admin_document_panel.dart';
 import 'admin_feedback.dart';
 import 'admin_ui.dart';
+import 'guardian_consent_fields.dart';
 
 class ManagedProfileEditDialog extends StatefulWidget {
   const ManagedProfileEditDialog({
     required this.user,
     this.contactLoaded = true,
     this.documentService,
+    this.picker,
     super.key,
   });
 
@@ -28,6 +28,7 @@ class ManagedProfileEditDialog extends StatefulWidget {
 
   /// Injectable pour les tests.
   final AdminDocumentService? documentService;
+  final AdminDocumentPicker? picker;
 
   /// Si `users/{uid}/private/contact` a pu être lu.
   ///
@@ -76,9 +77,6 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
           ? AdminDocumentService.visualQa()
           : AdminDocumentService());
 
-  /// Preuves déjà déposées, `null` tant que la lecture n'a pas répondu.
-  List<AdminStoredDocument>? _guardianEvidenceDocuments;
-  String? _guardianEvidenceError;
   bool _busyOnGuardianEvidence = false;
   late final TextEditingController _teamController;
   late final TextEditingController _ligueController;
@@ -107,13 +105,6 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
     _licenseController = TextEditingController(
       text: _currentLicenseNumber() ?? '',
     );
-    // Construit seulement quand ce dialogue en a besoin : la plupart des
-    // comptes ne sont jamais mineurs, et `AdminDocumentService()` touche
-    // `FirebaseStorage.instance`, indisponible dans les tests qui n'ont
-    // jamais eu de raison de s'en soucier jusqu'ici.
-    if (_requiresGuardianConsent) {
-      _loadGuardianEvidence();
-    }
   }
 
   @override
@@ -179,177 +170,6 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
       _guardianNameController.text.trim().length >= 2 &&
       _guardianConsentConfirmed;
 
-  /// Lit les preuves déjà déposées pour ce compte.
-  ///
-  /// Un dossier vide n'est pas une erreur : la quasi-totalité des accords
-  /// recueillis jusqu'ici sont oraux, sans pièce à déposer.
-  Future<void> _loadGuardianEvidence() async {
-    try {
-      final documents = await _documentService.listGuardianConsentEvidence(
-        _user.uid,
-      );
-      if (!mounted) return;
-      setState(() {
-        _guardianEvidenceDocuments = documents;
-        _guardianEvidenceError = null;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _guardianEvidenceDocuments = const <AdminStoredDocument>[];
-        _guardianEvidenceError =
-            'Impossible de lire les justificatifs déjà déposés. Un dépôt '
-            'reste possible.';
-      });
-    }
-  }
-
-  Future<void> _openGuardianEvidence(AdminStoredDocument document) async {
-    setState(() => _busyOnGuardianEvidence = true);
-    final link = await _documentService.resolvePath(document.objectPath);
-    if (!mounted) return;
-    setState(() => _busyOnGuardianEvidence = false);
-
-    if (!link.success) {
-      showAdminFeedback(
-        title: 'Ouverture impossible',
-        message: link.message,
-        tone: AdminBannerTone.danger,
-      );
-      return;
-    }
-
-    await showAdminDocumentPreview(context, link);
-  }
-
-  /// Choisit un fichier et le dépose.
-  ///
-  /// Contrairement à l'accord de club, aucune référence libre ne précède le
-  /// dépôt : le nom de l'objet est entièrement fabriqué par
-  /// [guardianConsentObjectName], parce que `storage.rules` valide ce nom au
-  /// caractère près côté serveur.
-  Future<void> _uploadGuardianEvidence() async {
-    if (!adminFilePickerSupported) {
-      showAdminFeedback(
-        title: 'Dépôt indisponible',
-        message:
-            'Le dépôt de document demande un navigateur. Ouvrez le portail '
-            'sur le web pour téléverser un justificatif.',
-        tone: AdminBannerTone.warning,
-      );
-      return;
-    }
-
-    final picked = await pickAdminFile(
-      accept: '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png',
-    );
-    if (picked == null || !mounted) return;
-
-    setState(() => _busyOnGuardianEvidence = true);
-
-    final result = await _documentService.uploadGuardianConsentEvidence(
-      uid: _user.uid,
-      file: picked,
-    );
-
-    if (!mounted) return;
-    setState(() => _busyOnGuardianEvidence = false);
-
-    showAdminFeedback(
-      title: result.success ? 'Justificatif déposé' : 'Dépôt impossible',
-      message: result.message,
-      tone: result.success ? AdminBannerTone.success : AdminBannerTone.danger,
-    );
-
-    if (result.success) {
-      await _loadGuardianEvidence();
-    }
-  }
-
-  String _formatEvidenceSize(int? bytes) {
-    if (bytes == null) return '';
-    if (bytes < 1024) return '$bytes o';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} Ko';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} Mo';
-  }
-
-  /// Le bloc des justificatifs déposés : ce qui existe déjà, et un dépôt.
-  Widget _buildGuardianEvidenceDocuments() {
-    final documents = _guardianEvidenceDocuments;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (documents == null)
-          const Text('Lecture du dossier…', style: AdminType.caption)
-        else if (documents.isEmpty)
-          const Text(
-            'Aucun justificatif déposé. La note ci-dessus suffit à '
-            'enregistrer l’accord ; déposer le document permet de le '
-            'relire plus tard.',
-            style: AdminType.caption,
-          )
-        else
-          for (final document in documents)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.description_outlined,
-                    size: 14,
-                    color: AdminTheme.cyan,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      document.updatedAt == null
-                          ? document.name
-                          : '${document.name} · '
-                                '${formatAdminDate(document.updatedAt!)}'
-                                '${document.sizeBytes == null ? '' : ' · ${_formatEvidenceSize(document.sizeBytes)}'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AdminType.caption,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _busyOnGuardianEvidence
-                        ? null
-                        : () => _openGuardianEvidence(document),
-                    child: const Text('Ouvrir'),
-                  ),
-                ],
-              ),
-            ),
-        if (_guardianEvidenceError != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            _guardianEvidenceError!,
-            style: AdminType.caption.copyWith(color: AdminTheme.warning),
-          ),
-        ],
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: _busyOnGuardianEvidence ? null : _uploadGuardianEvidence,
-          icon: const Icon(Icons.upload_file_outlined),
-          label: Text(
-            _busyOnGuardianEvidence
-                ? 'Dépôt en cours…'
-                : 'Déposer un justificatif',
-          ),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'PDF ou photo, 8 Mo au plus. Le dossier est en lecture et en '
-          'écriture pour l’administration seule.',
-          style: AdminType.caption,
-        ),
-      ],
-    );
-  }
-
   /// Deux dates désignent-elles le même jour ?
   ///
   /// Comparer les `DateTime` entiers enverrait un patch à chaque ouverture du
@@ -407,7 +227,7 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
               ),
             ),
             TextButton.icon(
-              onPressed: _pickBirthDate,
+              onPressed: _busyOnGuardianEvidence ? null : _pickBirthDate,
               icon: const Icon(Icons.event_outlined, size: 18),
               label: Text(value == null ? 'Renseigner' : 'Modifier'),
             ),
@@ -523,12 +343,15 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
+      titleTextStyle: Theme.of(context).textTheme.titleLarge,
       title: Text('Modifier le profil - ${_user.nom}'),
       content: SizedBox(
-        width: 480,
+        width: 560,
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -547,7 +370,7 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
                 ],
                 TextFormField(
                   controller: _nomController,
-                  decoration: const InputDecoration(labelText: 'Nom'),
+                  decoration: adminFormDecoration(label: 'Nom'),
                   validator: (value) => (value == null || value.trim().isEmpty)
                       ? 'Le nom est requis.'
                       : null,
@@ -594,7 +417,7 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _teamController,
-                    decoration: const InputDecoration(labelText: 'Club actuel'),
+                    decoration: adminFormDecoration(label: 'Club actuel'),
                   ),
                   const SizedBox(height: 12),
                   if (widget.contactLoaded)
@@ -609,106 +432,68 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
                       ),
                     ),
                   if (_isMinor) ...[
-                    const SizedBox(height: 10),
+                    const Divider(height: 32),
+                    Text(
+                      'Autorisations parentales',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 8),
                     const Text(
-                      'Sans accord parental enregistré, la fiche reste masquée. Avec accord, accès limité aux recruteurs vérifiés et contact médié par l’administration.',
-                      style: AdminType.caption,
+                      'Sans accord parental, la fiche reste masquée. Avec accord, seuls les recruteurs et clubs vérifiés peuvent la consulter. Les contacts passent par l’administration.',
+                      style: AdminType.prose,
                     ),
                     if (_requiresGuardianConsent) ...[
-                      if (_renewConsent)
-                        const Text(
-                          'Recueillez à nouveau les accords. Une case décochée retire cette autorisation. Retirer l’accord média entraîne la suppression des médias du mineur.',
-                        ),
-                      TextFormField(
-                        controller: _guardianNameController,
-                        decoration: const InputDecoration(
-                          labelText: 'Nom du parent ou tuteur',
-                        ),
-                      ),
-                      DropdownButtonFormField<String>(
-                        initialValue: _guardianRelationship,
-                        decoration: const InputDecoration(
-                          labelText: 'Lien avec le joueur',
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'parent',
-                            child: Text('Parent'),
+                      if (_renewConsent) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          'Confirmez chaque autorisation à conserver. Une case décochée retire cette autorisation. Retirer l’accord média entraîne la suppression des médias du mineur.',
+                          style: AdminType.body.copyWith(
+                            color: AdminTheme.warning,
                           ),
-                          DropdownMenuItem(
-                            value: 'legal_guardian',
-                            child: Text('Tuteur légal'),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) {
-                            setState(() => _guardianRelationship = value);
-                          }
-                        },
-                      ),
-                      DropdownButtonFormField<String>(
-                        initialValue: _guardianConsentMethod,
-                        decoration: const InputDecoration(
-                          labelText: 'Mode de consentement vérifié',
                         ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'oral_confirmation',
-                            child: Text('Accord oral / téléphone'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'written_confirmation',
-                            child: Text('Accord écrit'),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) {
-                            setState(() => _guardianConsentMethod = value);
-                          }
-                        },
+                      ],
+                      const SizedBox(height: 20),
+                      GuardianConsentFields(
+                        name: _guardianNameController,
+                        note: _guardianEvidenceController,
+                        relationship: _guardianRelationship,
+                        method: _guardianConsentMethod,
+                        onRelationship: (value) =>
+                            setState(() => _guardianRelationship = value),
+                        onMethod: (value) =>
+                            setState(() => _guardianConsentMethod = value),
                       ),
-                      TextFormField(
-                        controller: _guardianEvidenceController,
-                        decoration: const InputDecoration(
-                          labelText: 'Note de suivi (facultatif)',
-                        ),
+                      const SizedBox(height: 16),
+                      AdminDocumentPanel(
+                        service: _documentService,
+                        uid: _user.uid,
+                        picker: widget.picker,
+                        onSendingChanged: (value) =>
+                            setState(() => _busyOnGuardianEvidence = value),
                       ),
-                      const SizedBox(height: 8),
-                      _buildGuardianEvidenceDocuments(),
-                      const SizedBox(height: 4),
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        value: _guardianMediaAllowed,
-                        title: const Text(
-                          'Le parent autorise la publication des photos, vidéos et CV sur la fiche ; les vidéos restent soumises à modération.',
-                        ),
-                        onChanged: (value) => setState(() {
-                          _guardianMediaAllowed = value ?? false;
-                          if (!_guardianMediaAllowed) {
-                            _publicVideosAllowed = false;
-                          }
+                      const SizedBox(height: 12),
+                      GuardianMediaChoices(
+                        mediaAllowed: _guardianMediaAllowed,
+                        publicAllowed: _publicVideosAllowed,
+                        onMedia: (value) => setState(() {
+                          _guardianMediaAllowed = value;
+                          if (!value) _publicVideosAllowed = false;
                         }),
+                        onPublic: (value) =>
+                            setState(() => _publicVideosAllowed = value),
                       ),
+                      const Divider(height: 16),
                       CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        value: _publicVideosAllowed,
-                        title: const Text(
-                          'Accord distinct de diffusion publique des vidéos',
+                        controlAffinity: ListTileControlAffinity.leading,
+                        side: const BorderSide(
+                          color: AdminTheme.textSecondary,
+                          width: 1.5,
                         ),
-                        subtitle: const Text(
-                          'Le parent ou tuteur autorise explicitement la diffusion des vidéos validées, existantes et futures, dans le fil public et par lien, même sans connexion. La fiche reste réservée aux recruteurs et clubs vérifiés.',
-                        ),
-                        onChanged: _guardianMediaAllowed
-                            ? (value) => setState(
-                                () => _publicVideosAllowed = value ?? false,
-                              )
-                            : null,
-                      ),
-                      CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         value: _guardianConsentConfirmed,
                         title: const Text(
                           'J’atteste avoir recueilli et consigné l’accord du parent/tuteur.',
+                          style: AdminType.bodyStrong,
                         ),
                         onChanged: (value) => setState(
                           () => _guardianConsentConfirmed = value ?? false,
@@ -726,7 +511,6 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
                             _guardianMediaAllowed =
                                 _user.minorMediaConsentApproved;
                           });
-                          _loadGuardianEvidence();
                         },
                       ),
                   ],
@@ -806,10 +590,21 @@ class _ManagedProfileEditDialogState extends State<ManagedProfileEditDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _busyOnGuardianEvidence
+              ? null
+              : () => Navigator.of(context).pop(),
           child: const Text('Annuler'),
         ),
-        ElevatedButton(onPressed: _submit, child: const Text('Enregistrer')),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            disabledBackgroundColor: AdminTheme.borderStrong,
+            disabledForegroundColor: AdminTheme.textPrimary,
+          ),
+          onPressed: _busyOnGuardianEvidence ? null : _submit,
+          child: Text(
+            _busyOnGuardianEvidence ? 'Dépôt en cours…' : 'Enregistrer',
+          ),
+        ),
       ],
     );
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart' show ValueChanged;
 
 import '../utils/admin_picked_file.dart';
 import '../utils/private_document_bytes_native.dart'
@@ -256,6 +257,7 @@ class AdminDocumentService {
     required String clubUid,
     required String agreementRef,
     required AdminPickedFile file,
+    ValueChanged<double>? onProgress,
   }) async {
     final uid = clubUid.trim();
     if (uid.isEmpty) {
@@ -282,18 +284,7 @@ class AdminDocumentService {
     final objectPath = '${clubAgreementFolder(uid)}/$objectName';
 
     try {
-      await _storage!
-          .ref(objectPath)
-          .putData(
-            file.bytes,
-            SettableMetadata(
-              contentType: adminAgreementContentType(file.extension),
-              cacheControl: 'private, no-store',
-              // Le nom d'origine est conservé en métadonnée plutôt que dans le
-              // chemin : il renseigne sans pouvoir changer où l'objet atterrit.
-              customMetadata: <String, String>{'originalName': file.name},
-            ),
-          );
+      await _store(objectPath, file, onProgress);
 
       return AdminUploadResult.stored(
         document: AdminStoredDocument(
@@ -321,6 +312,44 @@ class AdminDocumentService {
             'Dépôt de l’accord impossible pour le moment. Vérifiez votre '
             'connexion puis réessayez.',
       );
+    }
+  }
+
+  Future<void> _store(
+    String path,
+    AdminPickedFile file,
+    ValueChanged<double>? onProgress,
+  ) async {
+    final task = _storage!
+        .ref(path)
+        .putData(
+          file.bytes,
+          SettableMetadata(
+            contentType: adminAgreementContentType(file.extension),
+            cacheControl: 'private, no-store',
+            customMetadata: <String, String>{'originalName': file.name},
+          ),
+        );
+    final subscription = onProgress == null
+        ? null
+        : task.snapshotEvents.listen(
+            (snapshot) {
+              if (snapshot.totalBytes > 0) {
+                onProgress(
+                  (snapshot.bytesTransferred / snapshot.totalBytes).clamp(
+                    0.0,
+                    1.0,
+                  ),
+                );
+              }
+            },
+            // Le résultat de la tâche reste la seule confirmation du dépôt.
+            onError: (Object _) {},
+          );
+    try {
+      await task;
+    } finally {
+      await subscription?.cancel();
     }
   }
 
@@ -360,6 +389,7 @@ class AdminDocumentService {
   Future<AdminUploadResult> uploadGuardianConsentEvidence({
     required String uid,
     required AdminPickedFile file,
+    ValueChanged<double>? onProgress,
   }) async {
     final trimmed = uid.trim();
     if (trimmed.isEmpty) {
@@ -383,16 +413,7 @@ class AdminDocumentService {
     final objectPath = '${guardianConsentFolder(trimmed)}/$objectName';
 
     try {
-      await _storage!
-          .ref(objectPath)
-          .putData(
-            file.bytes,
-            SettableMetadata(
-              contentType: adminAgreementContentType(file.extension),
-              cacheControl: 'private, no-store',
-              customMetadata: <String, String>{'originalName': file.name},
-            ),
-          );
+      await _store(objectPath, file, onProgress);
 
       return AdminUploadResult.stored(
         document: AdminStoredDocument(

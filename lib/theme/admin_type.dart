@@ -80,6 +80,14 @@ abstract final class AdminType {
     color: AdminTheme.textMuted,
   );
 
+  /// Flutter affiche un libellé flottant à 75 % de sa taille initiale.
+  static const TextStyle floatingLabel = TextStyle(
+    fontFamily: AdminTheme.fontBody,
+    color: AdminTheme.textPrimary,
+    fontSize: 17,
+    fontWeight: FontWeight.w600,
+  );
+
   /// Étiquette d'état (pastille), libellé court mis en avant.
   static const TextStyle label = TextStyle(
     fontFamily: AdminTheme.fontBody,

@@ -62,7 +62,10 @@ bool get adminFilePickerSupported => true;
 /// Rend `null` quand l'opérateur annule. L'élément est attaché au document le
 /// temps du clic — Safari ignore `click()` sur un élément détaché — puis
 /// retiré, écouteurs compris, dans tous les cas.
-Future<AdminPickedFile?> pickAdminFile({required String accept}) async {
+Future<AdminPickedFile?> pickAdminFile({
+  required String accept,
+  void Function(String)? onRead,
+}) async {
   final input = _document.createElement('input');
   input.type = 'file';
   input.accept = accept;
@@ -93,6 +96,7 @@ Future<AdminPickedFile?> pickAdminFile({required String accept}) async {
         return;
       }
 
+      onRead?.call(file.name);
       final buffer = await file.arrayBuffer().toDart;
       if (!completer.isCompleted) {
         completer.complete(

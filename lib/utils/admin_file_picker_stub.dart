@@ -14,4 +14,7 @@ bool get adminFilePickerSupported => false;
 /// [adminFilePickerSupported] : « annulé » se tait, « non pris en charge » se
 /// dit, et confondre les deux laisserait un opérateur devant un bouton qui ne
 /// répond pas.
-Future<AdminPickedFile?> pickAdminFile({required String accept}) async => null;
+Future<AdminPickedFile?> pickAdminFile({
+  required String accept,
+  void Function(String)? onRead,
+}) async => null;

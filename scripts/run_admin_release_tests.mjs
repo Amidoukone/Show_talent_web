@@ -58,6 +58,8 @@ const groups = [
     tests: [
       'test/messaging_config_test.dart',
       'test/guardian_consent_visibility_test.dart',
+      'test/guardian_consent_evidence_upload_test.dart',
+      'test/managed_player_declaration_review_test.dart',
     ],
   },
   {
@@ -69,6 +71,7 @@ const groups = [
     tests: [
       'test/club_enrollment_visibility_test.dart',
       'test/club_agreement_upload_test.dart',
+      'test/admin_document_panel_test.dart',
     ],
   },
   {
